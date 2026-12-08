@@ -12,6 +12,8 @@ updates this file first. Dates are the tag dates.
   shows by height as well as colour; days in a row in the same state join into one block. Up is
   a calmer green in every bar, so red and amber stand out. Hovering a day, or an hour in the
   24-hour bar, says when it was and how long the monitor was late or down.
+- **Built with Go 1.27.4**, which fixes security issues in the standard library's `net/http`
+  and `crypto/x509`.
 
 ## 0.2.3 (2026-10-09)
 
