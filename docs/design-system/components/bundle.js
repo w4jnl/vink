@@ -180,9 +180,9 @@
   }
 
   function UptimeBar(p) {
-    p = p || {}; var days = p.days || [];
-    return '<div><div class="vk-uptime' + (p.compact ? ' vk-uptime--compact' : '') + '" role="img" aria-label="' + esc(p.label || (days.length + ' days')) + '">' +
-      days.map(function (d) { return '<span class="vk-uptime__cell' + (d !== 'up' ? ' vk-uptime__cell--' + esc(d) : '') + '"></span>'; }).join('') + '</div>' +
+    p = p || {}; var days = p.days || [], titles = p.titles || [];
+    return '<div><div class="vk-uptime' + (p.compact ? ' vk-uptime--compact' : '') + (p.track ? ' vk-uptime--track' : '') + '" role="img" aria-label="' + esc(p.label || (days.length + ' days')) + '">' +
+      days.map(function (d, i) { return '<span class="vk-uptime__cell' + (d !== 'up' ? ' vk-uptime__cell--' + esc(d) : '') + '"' + (titles[i] ? ' title="' + esc(titles[i]) + '"' : '') + '></span>'; }).join('') + '</div>' +
       (p.legend ? '<div class="vk-uptime__legend"><span>' + esc(p.legend[0]) + '</span><span>' + esc(p.legend[1]) + '</span><span>' + esc(p.legend[2]) + '</span></div>' : '') + '</div>';
   }
 

@@ -11,7 +11,8 @@
 
   var d2 = days.map(function (d, i) { return i === 61 ? 'up' : i === 88 ? 'down' : d; });
   var d3 = days.map(function (d, i) { return i < 4 ? 'none' : i === 89 ? 'late' : 'up'; });
-  function item(name, state, arr, pct) { return '<div class="vk-status__item"><div class="vk-status__line"><span style="font-weight:500">' + name + '</span>' + V.StateBadge({ state: state }) + '</div>' + V.UptimeBar({ days: arr, label: pct + ' up over 90 days', legend: ['90 days ago', pct + ' up', 'today'] }) + '</div>'; }
+  function titles(arr) { return arr.map(function (d, i) { var k = arr.length - 1 - i; return (k === 0 ? 'today' : k === 1 ? 'yesterday' : k + ' days ago') + ': ' + (d === 'none' ? 'no data' : d === 'down' ? 'down 2 h' : d === 'late' ? 'late 35 min' : 'up'); }); }
+  function item(name, state, arr, pct) { return '<div class="vk-status__item"><div class="vk-status__line"><span style="font-weight:500">' + name + '</span>' + V.StateBadge({ state: state }) + '</div>' + V.UptimeBar({ days: arr, titles: titles(arr), track: true, label: pct + ' up over 90 days', legend: ['90 days ago', pct + ' up', 'today'] }) + '</div>'; }
   document.getElementById('root').innerHTML = '<div class="vk-status">' +
     '<div class="vk-status__head"><span style="color:var(--mark);display:inline-flex">' + V.Mark({ size: 28 }) + '</span><h1>Homelab status</h1></div>' +
     V.StatusBanner({ state: 'down', text: '1 service down', detail: 'since 14:07' }) +
