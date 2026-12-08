@@ -291,7 +291,7 @@ type drawerData struct {
 	Summary                 string
 	Pull                    bool
 	Target                  string
-	Cells, Legend           []string
+	Bar                     ui.HTML
 	Observations            []obsRow
 	Events                  []eventRow
 	YAML                    string
@@ -327,8 +327,9 @@ func (h *Web) drawerData(c *reqCtx, m *domain.Monitor) (*drawerData, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.Cells = view.HourCells(c.now, m.CreatedAt, m.State, events)
-	d.Legend = []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}
+	hours := view.HourBar(c.now, m.CreatedAt, m.State, events)
+	d.Bar = ui.UptimeBar(ui.UptimeBarProps{Cells: hours.Cells, Titles: hours.Titles, Compact: true, Label: "last 24 hours",
+		Legend: []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}})
 	obs, err := h.svc.ListObservations(ctx, c.scope, m.Slug, service.HistoryPage{Limit: 20})
 	if err != nil {
 		return nil, err

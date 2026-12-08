@@ -41,12 +41,51 @@ func TestUpPercentWeighsTimeNotCells(t *testing.T) {
 				t.Fatalf("UpPercent = %q, want %q", got, c.want)
 			}
 			if c.name == "a minute late every hour" {
-				cells := HourCells(now, c.created, c.current, c.events)
-				for i, cell := range cells {
+				for i, cell := range HourBar(now, c.created, c.current, c.events).Cells {
 					if cell != "late" {
 						t.Fatalf("cell %d = %q, want late: the bar shows the worst state, the legend the time", i, cell)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestBarTitlesSayWhenAndHowLong(t *testing.T) {
+	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
+	created := now.Add(-72 * time.Hour)
+	ev := func(at time.Time, from, to domain.State) *domain.Event {
+		return &domain.Event{At: at, From: from, To: to}
+	}
+	events := []*domain.Event{
+		ev(now.Add(-30*time.Hour), domain.StateUp, domain.StateDown),
+		ev(now.Add(-28*time.Hour), domain.StateDown, domain.StateLate),
+		ev(now.Add(-27*time.Hour), domain.StateLate, domain.StateUp),
+		ev(now.Add(-time.Hour), domain.StateUp, domain.StateLate),
+		ev(now.Add(-55*time.Minute), domain.StateLate, domain.StateUp),
+	}
+	days := DayBar(now, created, domain.StateUp, events)
+	if len(days.Cells) != 90 || len(days.Titles) != 90 {
+		t.Fatalf("day bar has %d cells and %d titles, want 90 of each", len(days.Cells), len(days.Titles))
+	}
+	hours := HourBar(now, created, domain.StateUp, events)
+	cases := []struct {
+		name       string
+		cell, want string
+		gotCell    string
+		gotTitle   string
+	}{
+		{"before the monitor existed", "none", "3 days ago: no data", days.Cells[86], days.Titles[86]},
+		{"a quiet day", "up", "2 days ago: up", days.Cells[87], days.Titles[87]},
+		{"down, then late", "down", "yesterday: down 2 h, late 1 h", days.Cells[88], days.Titles[88]},
+		{"five minutes late", "late", "today: late 5 min", days.Cells[89], days.Titles[89]},
+		{"the last hour", "late", "last hour: late 5 min", hours.Cells[23], hours.Titles[23]},
+		{"the hour before", "up", "1 h ago: up", hours.Cells[22], hours.Titles[22]},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.gotCell != c.cell || c.gotTitle != c.want {
+				t.Fatalf("cell %q titled %q, want %q titled %q", c.gotCell, c.gotTitle, c.cell, c.want)
 			}
 		})
 	}

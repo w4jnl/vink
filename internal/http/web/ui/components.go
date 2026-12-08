@@ -1140,27 +1140,45 @@ func MonitorRow(p MonitorRowProps) HTML {
 	return HTML(b.String())
 }
 
+// UptimeBarProps is one uptime bar: a cell per period, oldest first.
+type UptimeBarProps struct {
+	Cells   []string // up, late, down or none
+	Titles  []string // optional hover line per cell
+	Compact bool     // 16px high, for the drawer
+	Track   bool     // the 90-day look: one thin line, problem days stand up as marks
+	Label   string   // for screen readers; "<n> days" when empty
+	Legend  []string // three parts under the bar, or none
+}
+
 // UptimeBar renders one cell per period: up, late, down or none.
-func UptimeBar(cells []string, compact bool, label string, legend []string) HTML {
+func UptimeBar(p UptimeBarProps) HTML {
 	var b strings.Builder
 	b.WriteString(`<div><div class="vk-uptime`)
-	if compact {
+	if p.Compact {
 		b.WriteString(" vk-uptime--compact")
 	}
+	if p.Track {
+		b.WriteString(" vk-uptime--track")
+	}
+	label := p.Label
 	if label == "" {
-		label = strconv.Itoa(len(cells)) + " days"
+		label = strconv.Itoa(len(p.Cells)) + " days"
 	}
 	b.WriteString(`" role="img" aria-label="` + esc(label) + `">`)
-	for _, c := range cells {
+	for i, c := range p.Cells {
 		b.WriteString(`<span class="vk-uptime__cell`)
 		if c != "up" {
 			b.WriteString(" vk-uptime__cell--" + esc(c))
 		}
-		b.WriteString(`"></span>`)
+		b.WriteString(`"`)
+		if i < len(p.Titles) && p.Titles[i] != "" {
+			b.WriteString(` title="` + esc(p.Titles[i]) + `"`)
+		}
+		b.WriteString(`></span>`)
 	}
 	b.WriteString("</div>")
-	if len(legend) == 3 {
-		b.WriteString(`<div class="vk-uptime__legend"><span>` + esc(legend[0]) + `</span><span>` + esc(legend[1]) + `</span><span>` + esc(legend[2]) + `</span></div>`)
+	if len(p.Legend) == 3 {
+		b.WriteString(`<div class="vk-uptime__legend"><span>` + esc(p.Legend[0]) + `</span><span>` + esc(p.Legend[1]) + `</span><span>` + esc(p.Legend[2]) + `</span></div>`)
 	}
 	b.WriteString("</div>")
 	return HTML(b.String())

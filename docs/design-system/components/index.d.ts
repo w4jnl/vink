@@ -75,8 +75,8 @@ export declare function PingUrl(props: { base?: string; key?: string; slug?: str
 export declare function Sparkline(props: { points: number[]; state?: State }): string;
 /** One row of the monitor list: glyph, name + slug, kind, last observation, trend or next due, tags. */
 export declare function MonitorRow(props: { state: State; name: string; slug: string; kind: Kind; last: string; lastAbs?: string; next?: string; points?: number[]; tags?: string[]; href?: string; current?: boolean }): string;
-/** One cell per day (status page, 90) or per hour (drawer, 24, `compact`). */
-export declare function UptimeBar(props: { days: Array<'up' | 'late' | 'down' | 'none'>; compact?: boolean; label?: string; legend?: [string, string, string] }): string;
+/** One cell per day (status page, 90) or per hour (drawer, 24, `compact`); `track` for the 90-day look; `titles` one hover line per cell. */
+export declare function UptimeBar(props: { days: Array<'up' | 'late' | 'down' | 'none'>; titles?: string[]; compact?: boolean; track?: boolean; label?: string; legend?: [string, string, string] }): string;
 /** Status page headline: all clear, degraded, outage or maintenance. */
 export declare function StatusBanner(props: { state: 'up' | 'late' | 'down' | 'maintenance'; text: string; detail?: string }): string;
 /** First-run panel: the ping URL pattern as a crontab line. */

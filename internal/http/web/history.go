@@ -151,7 +151,7 @@ type historyHead struct {
 	Tags                                          []string
 	Pull, Paused                                  bool
 	Summary                                       string
-	HourCells, HourLegend, DayCells, DayLegend    []string
+	HourBar, DayBar                               ui.HTML
 	Notice                                        bool
 }
 
@@ -231,10 +231,12 @@ func (h *Web) historyHead(c *reqCtx, m *domain.Monitor, q historyQuery, newest s
 	if err != nil {
 		return d, err
 	}
-	d.HourCells = view.HourCells(c.now, m.CreatedAt, m.State, events)
-	d.HourLegend = []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}
-	d.DayCells = view.DayCells(c.now, m.CreatedAt, m.State, events)
-	d.DayLegend = []string{"90 days ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 90*24*time.Hour), ""), "today"}
+	hours := view.HourBar(c.now, m.CreatedAt, m.State, events)
+	d.HourBar = ui.UptimeBar(ui.UptimeBarProps{Cells: hours.Cells, Titles: hours.Titles, Compact: true, Label: "last 24 hours",
+		Legend: []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}})
+	days := view.DayBar(c.now, m.CreatedAt, m.State, events)
+	d.DayBar = ui.UptimeBar(ui.UptimeBarProps{Cells: days.Cells, Titles: days.Titles, Compact: true, Track: true, Label: "last 90 days",
+		Legend: []string{"90 days ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 90*24*time.Hour), ""), "today"}})
 	v := q.values()
 	d.ReloadPath = d.HistoryPath + "?" + v.Encode()
 	if check {

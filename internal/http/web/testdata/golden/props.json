@@ -338,6 +338,33 @@
   }
  },
  {
+  "name": "uptimebar-track",
+  "component": "UptimeBar",
+  "props": {
+   "days": [
+    "none",
+    "up",
+    "late",
+    "down",
+    "up"
+   ],
+   "titles": [
+    "4 days ago: no data",
+    "3 days ago: up",
+    "2 days ago: late 35 min",
+    "yesterday: down 2 h, late 5 min",
+    "today: up"
+   ],
+   "track": true,
+   "label": "75.00% up over 90 days",
+   "legend": [
+    "90 days ago",
+    "75.00% up",
+    "today"
+   ]
+  }
+ },
+ {
   "name": "statusbanner-down",
   "component": "StatusBanner",
   "props": {

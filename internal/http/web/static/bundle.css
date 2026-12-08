@@ -98,10 +98,27 @@ a.vk-btn { text-decoration: none; box-sizing: border-box; }
 
 /* UptimeBar */
 .vk-uptime { display: flex; gap: 2px; align-items: stretch; height: 28px; }
-.vk-uptime__cell { flex: 1 1 0; min-width: 2px; max-width: 7px; border-radius: 1.5px; background: var(--up); }
+/* up is calm (--up mixed half with the surface) so late and down, in full colour, stand out by lightness as well as hue */
+.vk-uptime__cell { flex: 1 1 0; min-width: 2px; max-width: 7px; border-radius: 1.5px; background: var(--up); background: color-mix(in srgb, var(--up) 50%, var(--surface)); }
 .vk-uptime__cell--late { background: var(--late); } .vk-uptime__cell--down { background: var(--down); } .vk-uptime__cell--none { background: var(--line); }
 .vk-uptime--compact { height: 16px; }
 .vk-uptime--compact .vk-uptime__cell { max-width: none; }
+/* track: the 90-day look. Days run together as one thin line, so there is no rhythm of gaps to go uneven;
+   a late or down day leaves its slot empty and stands up as a 3px mark, so it never touches the green */
+.vk-uptime--track { gap: 0; }
+.vk-uptime--track .vk-uptime__cell { position: relative; min-width: 0; max-width: none; border-radius: 0; background: none; }
+.vk-uptime--track .vk-uptime__cell::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 8px; margin-top: -4px; background: var(--up); background: color-mix(in srgb, var(--up) 50%, var(--surface)); }
+.vk-uptime--track .vk-uptime__cell:first-child:not(.vk-uptime__cell--late, .vk-uptime__cell--down)::before { border-radius: 4px 0 0 4px; }
+.vk-uptime--track .vk-uptime__cell:last-child:not(.vk-uptime__cell--late, .vk-uptime__cell--down)::before { border-radius: 0 4px 4px 0; }
+.vk-uptime--track .vk-uptime__cell--none::before { background: var(--line); }
+.vk-uptime--track .vk-uptime__cell--late::before, .vk-uptime--track .vk-uptime__cell--down::before { left: 50%; right: auto; top: 0; width: 3px; height: 100%; margin: 0 0 0 -1.5px; border-radius: 0; }
+.vk-uptime--track .vk-uptime__cell--late::before { background: var(--late); }
+.vk-uptime--track .vk-uptime__cell--down::before { background: var(--down); }
+/* days in a row in the same state join into one block: a run starts at its first mark and ends at its last */
+.vk-uptime--track .vk-uptime__cell--late + .vk-uptime__cell--late::before, .vk-uptime--track .vk-uptime__cell--down + .vk-uptime__cell--down::before { left: 0; width: calc(50% + 1.5px); margin-left: 0; }
+.vk-uptime--track .vk-uptime__cell--late:has(+ .vk-uptime__cell--late)::before, .vk-uptime--track .vk-uptime__cell--down:has(+ .vk-uptime__cell--down)::before { right: 0; width: auto; }
+.vk-uptime--compact.vk-uptime--track .vk-uptime__cell::before { height: 6px; margin-top: -3px; }
+.vk-uptime--compact.vk-uptime--track .vk-uptime__cell--late::before, .vk-uptime--compact.vk-uptime--track .vk-uptime__cell--down::before { height: 100%; margin-top: 0; }
 .vk-uptime__legend { display: flex; justify-content: space-between; margin-top: 6px; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); }
 
 /* StatusBanner */
@@ -538,6 +555,10 @@ p.vk-field__hint { margin: 0; }
   .vk-status__group { padding: var(--space-2) var(--space-3) var(--space-4); }
   .vk-uptime { gap: 1px; }
   .vk-uptime__cell { min-width: 1px; }
+  .vk-uptime--track { gap: 0; }
+  .vk-uptime--track .vk-uptime__cell--late::before, .vk-uptime--track .vk-uptime__cell--down::before { width: 2px; margin-left: -1px; }
+  .vk-uptime--track .vk-uptime__cell--late + .vk-uptime__cell--late::before, .vk-uptime--track .vk-uptime__cell--down + .vk-uptime__cell--down::before { width: calc(50% + 1px); margin-left: 0; }
+  .vk-uptime--track .vk-uptime__cell--late:has(+ .vk-uptime__cell--late)::before, .vk-uptime--track .vk-uptime__cell--down:has(+ .vk-uptime__cell--down)::before { width: auto; }
   /* rows: two lines, the glyph beside both */
   .vk-row, .vk-page:not(.vk-page--full) .vk-row, .vk-drawer .vk-row { grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: auto auto; height: auto; min-height: var(--row-h); padding: 6px var(--space-4); }
   .vk-drawer .vk-row { padding: 6px 0; }

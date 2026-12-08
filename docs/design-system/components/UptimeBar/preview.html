@@ -1,4 +1,4 @@
-<!-- @dsCard group="Status" height=128 -->
+<!-- @dsCard group="Status" height=168 -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>vink</title></head>
@@ -9,9 +9,12 @@
   var days = []; for (var i = 0; i < 90; i++) days.push(i === 23 ? 'late' : i === 61 ? 'down' : i < 4 ? 'none' : 'up');
   var hours = []; for (var j = 0; j < 24; j++) hours.push(j === 21 ? 'down' : j === 22 ? 'late' : 'up');
 
+  function titles(arr) { return arr.map(function (d, i) { var k = arr.length - 1 - i; return (k === 0 ? 'today' : k === 1 ? 'yesterday' : k + ' days ago') + ': ' + (d === 'none' ? 'no data' : d === 'down' ? 'down 2 h' : d === 'late' ? 'late 35 min' : 'up'); }); }
+
   document.getElementById('root').innerHTML =
-    V.UptimeBar({ days: days, label: '99.94% up over 90 days', legend: ['90 days ago', '99.94% up', 'today'] }) +
-    V.UptimeBar({ days: hours, compact: true, label: 'last 24 hours' });
+    V.UptimeBar({ days: days, titles: titles(days), track: true, label: '99.94% up over 90 days', legend: ['90 days ago', '99.94% up', 'today'] }) +
+    V.UptimeBar({ days: hours, compact: true, label: 'last 24 hours' }) +
+    V.UptimeBar({ days: days, titles: titles(days), compact: true, track: true, label: 'last 90 days' });
   V.wire(document);
 </script>
 </body>

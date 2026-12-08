@@ -57,7 +57,8 @@ jobs:
   # ping-py/ is the Python client: standard library only, Python 3.9 and
   # later. Its tests also run against a vink built from this commit.
   ping-python:
-    runs-on: ubuntu-latest
+    # 24.04: setup-python has no 3.9 for Ubuntu 26.04, and ping-py still promises 3.9
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python: ["3.9", "3.x"]

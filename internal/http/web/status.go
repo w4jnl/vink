@@ -189,11 +189,12 @@ func (h *Web) renderStatus(w http.ResponseWriter, r *http.Request, page *domain.
 	for _, g := range st.Groups {
 		group := statusGroup{Name: g.Name}
 		for _, m := range g.Monitors {
-			cells := view.DayCells(now, m.CreatedAt, m.State, st.Events[m.ID])
+			days := view.DayBar(now, m.CreatedAt, m.State, st.Events[m.ID])
 			pct := view.UpPercent(now, m.CreatedAt, m.State, st.Events[m.ID], 90*24*time.Hour)
 			group.Items = append(group.Items, statusItem{
 				Name: m.Name, Project: projectOf(m.ProjectID, false), Badge: ui.StateBadge(ui.StateBadgeProps{State: string(m.State)}),
-				Bar: ui.UptimeBar(cells, false, upLabel(pct, " over 90 days"), []string{"90 days ago", upLabel(pct, ""), "today"}),
+				Bar: ui.UptimeBar(ui.UptimeBarProps{Cells: days.Cells, Titles: days.Titles, Track: true, Label: upLabel(pct, " over 90 days"),
+					Legend: []string{"90 days ago", upLabel(pct, ""), "today"}}),
 			})
 		}
 		d.Groups = append(d.Groups, group)

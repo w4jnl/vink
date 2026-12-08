@@ -390,7 +390,8 @@ class TestRuns(FakeTest):
             (
                 raised(subprocess.CalledProcessError(2, ["tar"], output=b"out\n", stderr=b"err\n")),
                 "/2",
-                "CalledProcessError: Command '['tar']' returned non-zero exit status 2.",
+                # str() of the error changed in Python 3.15 (no quotes around the command)
+                f"CalledProcessError: {subprocess.CalledProcessError(2, ['tar'])}",
                 "out\nerr\n",
             ),
             (raised(subprocess.CalledProcessError(-9, ["tar"])), "/128", None, ""),
