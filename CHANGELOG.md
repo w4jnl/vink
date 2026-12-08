@@ -4,7 +4,7 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
-## Unreleased
+## 0.2.4 (2026-12-08)
 
 - **Uptime bars are easier to read.** A 90-day bar (status pages, the monitor drawer) is now one
   thin line instead of 90 thin cells, whose uneven gaps made some cells look thicker than
