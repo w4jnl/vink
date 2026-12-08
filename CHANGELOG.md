@@ -4,6 +4,15 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## Unreleased
+
+- **Uptime bars are easier to read.** A 90-day bar (status pages, the monitor drawer) is now one
+  thin line instead of 90 thin cells, whose uneven gaps made some cells look thicker than
+  others. A late or down day stands up from the line as a mark, set apart from the green, so it
+  shows by height as well as colour; days in a row in the same state join into one block. Up is
+  a calmer green in every bar, so red and amber stand out. Hovering a day, or an hour in the
+  24-hour bar, says when it was and how long the monitor was late or down.
+
 ## 0.2.3 (2026-10-09)
 
 - **Org channels and routes.** Org admins and owners can set up alert channels and routes once

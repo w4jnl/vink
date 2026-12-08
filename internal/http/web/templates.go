@@ -45,7 +45,6 @@ func NewTemplates(static *Static) (*Templates, error) {
 			err := assign(v, &p)
 			return ui.MonitorRow(p), err
 		},
-		"uptimebar":    ui.UptimeBar,
 		"obsrow":       ui.ObsRow,
 		"statusbanner": ui.StatusBanner,
 		"emptystate":   ui.EmptyState,

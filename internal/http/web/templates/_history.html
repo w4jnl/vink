@@ -2,8 +2,8 @@
 <div class="vk-main__head"><h1>{{.Name}} <span class="vk-row__slug">{{.Slug}}</span></h1><span class="vk-main__actions">{{if and .Pull (not .Paused)}}{{button (dict "Label" "Check now" "Type" "submit" "Attrs" (attrs "form" "check-form"))}}{{end}}{{if .Paused}}{{button (dict "Label" "Resume" "Type" "submit" "Attrs" (attrs "form" "resume-form"))}}{{else}}{{button (dict "Label" "Pause" "Type" "submit" "Attrs" (attrs "form" "pause-form"))}}{{end}}{{button (dict "Label" "Edit" "Href" (print .Path "/edit"))}}{{button (dict "Label" "Back" "Href" .Path "Attrs" (attrs "data-drawer-close" "1"))}}</span></div>
 <div class="vk-inline vk-inline--flush">{{statebadge .Badge}}{{range .Tags}}{{tag .}}{{end}}</div>
 <p class="vk-field__hint">{{.Summary}}</p>
-{{uptimebar .HourCells true "last 24 hours" .HourLegend}}
-{{uptimebar .DayCells true "last 90 days" .DayLegend}}
+{{.HourBar}}
+{{.DayBar}}
 {{if .Notice}}{{notice "info" "New rows arrived" "The timeline below is a snapshot from when the page loaded." (button (dict "Label" "Reload" "Href" .ReloadPath))}}{{end}}
 <form id="pause-form" hidden method="post" action="{{.Path}}/pause"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.ReloadPath}}"></form>
 <form id="resume-form" hidden method="post" action="{{.Path}}/resume"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.ReloadPath}}"></form>

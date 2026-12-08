@@ -184,7 +184,7 @@ func render(t *testing.T, c goldenCase) string {
 		}
 		return string(MonitorRow(mp))
 	case "UptimeBar":
-		return string(UptimeBar(strs("days"), boolean("compact"), str("label"), strs("legend")))
+		return string(UptimeBar(UptimeBarProps{Cells: strs("days"), Titles: strs("titles"), Compact: boolean("compact"), Track: boolean("track"), Label: str("label"), Legend: strs("legend")}))
 	case "StatusBanner":
 		return string(StatusBanner(str("state"), str("text"), str("detail")))
 	case "EmptyState":
