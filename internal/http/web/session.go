@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/w4jnl/vink/internal/auth"
@@ -44,26 +45,31 @@ func (h *Web) home(c *reqCtx) error {
 }
 
 type projectRow struct {
-	Name, Slug, OrgSlug, Path string
-	Role                      domain.Role
-	Cells                     []ui.Cell
+	Name, Sub, Path string
+	Cells           []ui.Cell
 }
 
-// emptyOrg is an org the viewer is in that has no project yet; AddPath is
-// set when the viewer may add one.
-type emptyOrg struct {
-	Slug, AddPath string
-	Cells         []ui.Cell
+// projectGroup is one org on the chooser: its projects with their state
+// counts, or the one row an org without projects gets. AddPath is set
+// when the viewer may add a project there.
+type projectGroup struct {
+	Slug, Role, AddPath string
+	Projects            []projectRow
 }
 
 type projectsData struct {
 	base
-	Projects []projectRow
-	Empty    []emptyOrg
+	Total  int
+	Counts ui.HTML
+	Groups []projectGroup
 }
 
+// projects is the page across projects: every org the viewer is in, with
+// each project's monitors by state. A viewer with one project never sees
+// it; / sends them straight there.
 func (h *Web) projects(c *reqCtx) error {
-	list, err := h.svc.ProjectsForUser(c.r.Context(), c.principal.User.ID, c.principal.InstanceAdmin)
+	ctx := c.r.Context()
+	list, err := h.svc.ProjectsForUser(ctx, c.principal.User.ID, c.principal.InstanceAdmin)
 	if err != nil {
 		return err
 	}
@@ -71,23 +77,55 @@ func (h *Web) projects(c *reqCtx) error {
 	if len(list) == 0 && len(orgs) == 0 {
 		return h.noAccess(c)
 	}
-	data := projectsData{base: h.baseFor(c, "Projects", "none")}
-	seen := map[string]bool{}
-	for _, p := range list {
-		seen[p.OrgSlug] = true
-		data.Projects = append(data.Projects, projectRow{Name: p.Name, Slug: p.Slug, OrgSlug: p.OrgSlug, Path: c.href("/o/" + p.OrgSlug + "/p/" + p.Slug), Role: p.Role, Cells: []ui.Cell{{Text: string(p.Role), Size: "s"}}})
+	problems, err := h.svc.ProjectProblems(ctx)
+	if err != nil {
+		return err
+	}
+	data := projectsData{base: h.baseFor(c, "Projects", "none"), Total: len(list)}
+	byOrg := map[string]*projectGroup{}
+	var order []string
+	group := func(slug string, role domain.Role) *projectGroup {
+		g, ok := byOrg[slug]
+		if !ok {
+			g = &projectGroup{Slug: slug, Role: string(role)}
+			if c.principal.InstanceAdmin || role.AtLeast(domain.RoleAdmin) {
+				g.AddPath = c.href("/o/" + slug + "/admin/projects?add=1")
+			}
+			byOrg[slug] = g
+			order = append(order, slug)
+		}
+		return g
 	}
 	for _, o := range orgs {
-		if seen[o.Slug] {
-			continue
-		}
-		e := emptyOrg{Slug: o.Slug, Cells: []ui.Cell{{Text: "no projects yet", Size: "m"}}}
-		if c.principal.InstanceAdmin || o.Role.AtLeast(domain.RoleAdmin) {
-			e.AddPath = c.href("/o/" + o.Slug + "/admin/projects?add=1")
-		}
-		data.Empty = append(data.Empty, e)
+		group(o.Slug, o.Role)
+	}
+	var all service.ProjectCounts
+	for _, p := range list {
+		n := problems[p.OrgSlug+"/"+p.Slug]
+		all.Down, all.Late, all.Up, all.Paused, all.New = all.Down+n.Down, all.Late+n.Late, all.Up+n.Up, all.Paused+n.Paused, all.New+n.New
+		total := n.Down + n.Late + n.Up + n.Paused + n.New
+		g := group(p.OrgSlug, p.Role)
+		g.Projects = append(g.Projects, projectRow{Name: p.Name, Sub: p.OrgSlug + " / " + p.Slug, Path: c.href("/o/" + p.OrgSlug + "/p/" + p.Slug), Cells: []ui.Cell{
+			{HTML: ui.StateCounts(ui.StateCountsProps{Down: n.Down, Late: n.Late, Up: n.Up, Paused: n.Paused, New: n.New}), Size: "l"},
+			{Text: monitorsText(total)},
+		}})
+	}
+	if all.Down+all.Late+all.Up+all.Paused+all.New > 0 {
+		data.Counts = ui.StateCounts(ui.StateCountsProps{Down: all.Down, Late: all.Late, Up: all.Up, Paused: all.Paused, New: all.New})
+	}
+	for _, slug := range order {
+		data.Groups = append(data.Groups, *byOrg[slug])
 	}
 	return h.render(c, http.StatusOK, "projects", "layout", data)
+}
+
+// monitorsText is the count beside a project's state counts; a project
+// without monitors already says so there.
+func monitorsText(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " " + plural2(n, "monitor", "monitors")
 }
 
 type loginData struct {
