@@ -1588,7 +1588,17 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.cookie = rec.Result().Cookies()[0]
-	e.get("/projects", false).has(t, `href="/o/empty/admin/projects?add=1"`)
+	chooserPage := e.get("/projects", false)
+	chooserPage.has(t, `href="/o/empty/admin/projects?add=1"`)
+	if strings.Contains(chooserPage.body, `aria-current="page">Monitors`) {
+		t.Error("the chooser is no project's Monitors page")
+	}
+	// an org's audit log is that org's, for an instance admin too
+	log := e.get("/o/homelab/admin/audit", false)
+	if log.code != 200 || strings.Contains(log.body, "created org <code>empty</code>") {
+		t.Errorf("homelab's log shows another org's rows: %d", log.code)
+	}
+	e.get("/admin/audit", false).has(t, "created org <code>empty</code>")
 	e.get(projPath, false).has(t, `<span>acme</span><span class="vk-tag">owner</span>`, `<span>empty</span><span class="vk-tag">owner</span>`, `<span>homelab</span><span class="vk-tag">owner</span>`, `href="/o/empty/admin/projects?add=1">+ Project</a>`)
 }
 
