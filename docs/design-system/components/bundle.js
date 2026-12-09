@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"LatencyChart"},{"name":"MonitorRow"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
+/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"LatencyChart"},{"name":"MonitorRow"},{"name":"BulkBar"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
 /* vink components as canonical HTML. Each function returns the markup a Go html/template
    partial must produce; no framework. Helpers wire the two behaviours the UI has beyond htmx:
    copy-to-clipboard and the two-step destructive confirm. */
@@ -185,11 +185,20 @@
     p = p || {}; var s = st(p.state);
     var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data">' + esc(p.next || '') + '</span>';
     var lastCls = (s === 'down' || s === 'late') ? ' vk-row__data--' + s : '';
-    return '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>' +
+    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + '"><span class="vk-row">'
+      : '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>';
+    return open +
       glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></span>' +
       KindIcon({ kind: p.kind }) + '<span class="vk-row__data' + lastCls + '" title="' + esc(p.lastAbs || '') + '">' + esc(p.last) + '</span>' +
       trend + '<span class="vk-row__tags"' + ((p.tags || []).length ? ' title="' + esc(p.tags.join(' ')) + '"' : '') + '>' +
-      (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span></a>';
+      (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span>' + (p.pick ? '</span></label>' : '</a>');
+  }
+
+  /* the actions over a monitor list in select mode: All, Pause, Resume, a tag to add or remove. Lives in the form that wraps the picked rows; the page head's Done leaves select mode */
+  function BulkBar() {
+    var act = function (v, label) { return '<button type="submit" class="vk-btn" name="action" value="' + v + '">' + label + '</button>'; };
+    return '<div class="vk-bulk"><label class="vk-check"><input type="checkbox" data-pick-all><span>All</span></label>' + act('pause', 'Pause') + act('resume', 'Resume') +
+      '<input class="vk-input vk-bulk__tag" type="text" name="tag" placeholder="tag" aria-label="Tag" autocomplete="off">' + act('tag-add', 'Add tag') + act('tag-remove', 'Remove tag') + '</div>';
   }
 
   function UptimeBar(p) {
@@ -378,6 +387,10 @@
       document.addEventListener('click', function (e) { document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { d.open = false; d.querySelector('summary').focus(); }); });
     }
+    root.querySelectorAll('[data-pick-all]').forEach(function (a) {
+      if (a.__vk) return; a.__vk = 1;
+      a.addEventListener('change', function () { (a.form || document).querySelectorAll('.vk-pick__box').forEach(function (b) { b.checked = a.checked; }); });
+    });
     root.querySelectorAll('.vk-menu__filter').forEach(function (f) {
       if (f.__vk) return; f.__vk = 1;
       var menu = f.parentNode, pop = menu.parentNode;
@@ -405,7 +418,7 @@
   var w = window; w.Vink = w.Vink || {};
   var api = { Mark: Mark, StateBadge: StateBadge, Button: Button, Chip: Chip, Tag: Tag, KindIcon: KindIcon, Field: Field, PingUrl: PingUrl, Sparkline: Sparkline,
     MonitorRow: MonitorRow, UptimeBar: UptimeBar, StatusBanner: StatusBanner, EmptyState: EmptyState,
-    LatencyChart: LatencyChart, TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
+    LatencyChart: LatencyChart, BulkBar: BulkBar, TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
     Disclosure: Disclosure, Notice: Notice, Code: Code, Panel: Panel, IncidentRow: IncidentRow, SettingsRow: SettingsRow,
     Menu: Menu, StateCounts: StateCounts, Avatar: Avatar, InlineSelect: InlineSelect, Usage: Usage,
     AuditRow: AuditRow, ObsRow: ObsRow, Diff: Diff, Qr: Qr, RecoveryCodes: RecoveryCodes, Divider: Divider, wire: wire, esc: esc };

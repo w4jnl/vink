@@ -1172,6 +1172,9 @@ type MonitorRowProps struct {
 	Current bool
 	// Attrs are extra anchor attributes, for htmx.
 	Attrs string
+	// Pick renders the row for select mode: a label around a checkbox
+	// named slug, and no link.
+	Pick bool
 }
 
 // MonitorRow renders one list row.
@@ -1182,12 +1185,16 @@ func MonitorRow(p MonitorRowProps) HTML {
 		href = "#"
 	}
 	var b strings.Builder
-	b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
-	if p.Current {
-		b.WriteString(` aria-current="true"`)
+	if p.Pick {
+		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `"><span class="vk-row">`)
+	} else {
+		b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
+		if p.Current {
+			b.WriteString(` aria-current="true"`)
+		}
+		b.WriteString(p.Attrs)
+		b.WriteString(">")
 	}
-	b.WriteString(p.Attrs)
-	b.WriteString(">")
 	b.WriteString(string(Glyph(s, "vk-row__glyph")))
 	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span></span>`)
 	b.WriteString(string(KindIcon(p.Kind)))
@@ -1209,8 +1216,21 @@ func MonitorRow(p MonitorRowProps) HTML {
 	for _, t := range p.Tags {
 		b.WriteString(string(Tag(t)))
 	}
-	b.WriteString("</span></a>")
+	if p.Pick {
+		b.WriteString("</span></span></label>")
+	} else {
+		b.WriteString("</span></a>")
+	}
 	return HTML(b.String())
+}
+
+// BulkBar renders the actions over the monitor list in select mode.
+func BulkBar() HTML {
+	act := func(v, label string) string {
+		return `<button type="submit" class="vk-btn" name="action" value="` + v + `">` + label + `</button>`
+	}
+	return HTML(`<div class="vk-bulk"><label class="vk-check"><input type="checkbox" data-pick-all><span>All</span></label>` + act("pause", "Pause") + act("resume", "Resume") +
+		`<input class="vk-input vk-bulk__tag" type="text" name="tag" placeholder="tag" aria-label="Tag" autocomplete="off">` + act("tag-add", "Add tag") + act("tag-remove", "Remove tag") + `</div>`)
 }
 
 // UptimeBarProps is one uptime bar: a cell per period, oldest first.

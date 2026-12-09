@@ -317,6 +317,27 @@
   }
  },
  {
+  "name": "monitorrow-pick",
+  "component": "MonitorRow",
+  "props": {
+   "pick": true,
+   "state": "up",
+   "name": "Nightly <backup>",
+   "slug": "nightly-backup",
+   "kind": "heartbeat",
+   "last": "3 h ago",
+   "next": "due in 21 h",
+   "tags": [
+    "backup"
+   ]
+  }
+ },
+ {
+  "name": "bulkbar",
+  "component": "BulkBar",
+  "props": {}
+ },
+ {
   "name": "monitorrow-new",
   "component": "MonitorRow",
   "props": {

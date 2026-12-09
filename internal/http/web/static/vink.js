@@ -82,6 +82,17 @@
     });
   }
 
+  // Select mode's "All" box ticks every row of its form.
+  function pickAll(root) {
+    root.querySelectorAll('[data-pick-all]').forEach(function (a) {
+      if (a.__vk) return;
+      a.__vk = 1;
+      a.addEventListener('change', function () {
+        (a.form || document).querySelectorAll('.vk-pick__box').forEach(function (b) { b.checked = a.checked; });
+      });
+    });
+  }
+
   // The switcher and the user menu are <details> popovers: one open at a
   // time, closed on Escape and on a click outside.
   function popovers(root) {
@@ -140,12 +151,12 @@
     if (s) s.dispatchEvent(new CustomEvent('preview'));
   });
   document.addEventListener('DOMContentLoaded', function () {
-    wire(document); popovers(document); menuFilters(document); favicon(); syncDrawer();
+    wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer();
     // the tab strip scrolls sideways on phones: keep the current tab in view
     var tab = document.querySelector('.vk-tab[aria-current]');
     if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  document.addEventListener('htmx:after:settle', function () { wire(document); popovers(document); menuFilters(document); favicon(); syncDrawer(); });
+  document.addEventListener('htmx:after:settle', function () { wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer(); });
   // htmx 4 hands the request context as e.detail.ctx (htmx 2 put headers
   // on e.detail). Set the header where it exists, and for a state-changing
   // request without a form put the token in the body too, so a bare

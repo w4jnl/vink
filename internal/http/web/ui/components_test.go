@@ -193,11 +193,13 @@ func render(t *testing.T, c goldenCase) string {
 	case "Sparkline":
 		return string(Sparkline(floats("points"), str("state")))
 	case "MonitorRow":
-		mp := MonitorRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Kind: str("kind"), Last: str("last"), LastAbs: str("lastAbs"), Next: str("next"), Tags: strs("tags"), Href: str("href"), Current: boolean("current")}
+		mp := MonitorRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Kind: str("kind"), Last: str("last"), LastAbs: str("lastAbs"), Next: str("next"), Tags: strs("tags"), Href: str("href"), Current: boolean("current"), Pick: boolean("pick")}
 		if _, ok := p["points"]; ok {
 			mp.Points = floats("points")
 		}
 		return string(MonitorRow(mp))
+	case "BulkBar":
+		return string(BulkBar())
 	case "UptimeBar":
 		return string(UptimeBar(UptimeBarProps{Cells: strs("days"), Titles: strs("titles"), Compact: boolean("compact"), Track: boolean("track"), Label: str("label"), Legend: strs("legend")}))
 	case "StatusBanner":

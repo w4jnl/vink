@@ -123,6 +123,7 @@ func (h *Web) Mount(mux *http.ServeMux) {
 
 	p := "/o/{org}/p/{project}"
 	mux.Handle("GET "+p, h.project(h.monitors))
+	mux.Handle("POST "+p+"/bulk", h.project(h.bulkMonitors))
 	mux.Handle("GET "+p+"/m/new", h.project(h.newMonitor))
 	mux.Handle("POST "+p+"/m/new", h.project(h.createMonitor))
 	mux.Handle("POST "+p+"/m/preview", h.project(h.previewMonitor))

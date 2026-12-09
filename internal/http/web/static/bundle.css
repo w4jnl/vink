@@ -12,7 +12,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 
 /* focus: one ring for everything */
 .vk-btn:focus-visible, .vk-chip:focus-visible, .vk-input:focus-visible, .vk-row:focus-visible, .vk-copy:focus-visible, .vk-top a:focus-visible, .vk-top button:focus-visible,
-.vk-tab:focus-visible, .vk-switch:focus-visible, .vk-details > summary:focus-visible, .vk-check input:focus-visible, .vk-irow__name:focus-visible, .vk-link:focus-visible,
+.vk-tab:focus-visible, .vk-switch:focus-visible, .vk-details > summary:focus-visible, .vk-check input:focus-visible, .vk-pick__box:focus-visible, .vk-irow__name:focus-visible, .vk-link:focus-visible,
 .vk-seg__opt input:focus-visible + span, .vk-kindopt input:focus-visible + .vk-kindopt__card, .vk-top summary:focus-visible, .vk-menu__item:focus-visible, .vk-menu__act:focus-visible, .vk-srow__link:focus-visible, .vk-audit__sum:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* state glyphs: shape carries the state, colour repeats it */
@@ -85,6 +85,16 @@ a.vk-btn { text-decoration: none; box-sizing: border-box; }
 .vk-list { border-top: 1px solid var(--line); max-width: var(--content-max); }
 .vk-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px 152px 104px 200px; align-items: center; column-gap: var(--space-4); height: var(--row-h); padding: 0 var(--space-4); border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; cursor: pointer; }
 .vk-row:hover, .vk-row[aria-current="true"] { background: var(--surface); }
+/* select mode: the row is a label around a checkbox and the row's cells; a click anywhere ticks it */
+.vk-pick { display: flex; align-items: center; border-bottom: 1px solid var(--line); cursor: pointer; }
+.vk-pick:hover, .vk-pick:has(:checked) { background: var(--surface); }
+.vk-pick__box { flex: none; width: 16px; height: 16px; margin: 0 0 0 var(--space-4); accent-color: var(--accent); cursor: pointer; }
+.vk-pick > .vk-row { flex: 1; min-width: 0; border-bottom: 0; }
+.vk-pick > .vk-row:hover { background: transparent; }
+.vk-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: var(--content-max); }
+.vk-bulk > .vk-check { align-items: center; margin: 0 var(--space-3) 0 var(--space-4); }
+.vk-bulk > .vk-check input { margin: 0; }
+.vk-bulk__tag { width: 132px; margin-left: var(--space-3); }
 .vk-row__glyph.vk-glyph--up { color: var(--up); } .vk-row__glyph.vk-glyph--late { color: var(--late); } .vk-row__glyph.vk-glyph--down { color: var(--down); } .vk-row__glyph.vk-glyph--paused { color: var(--paused); } .vk-row__glyph.vk-glyph--new { color: var(--new); }
 .vk-row__name { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: 14px; font-weight: 500; }
 .vk-row__name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

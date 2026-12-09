@@ -2619,3 +2619,70 @@ func TestDeployedUnderAPath(t *testing.T) {
 	drawer := e.get("/vink/o/homelab/p/prod/m/nightly", true)
 	drawer.has(t, "http://vink.test/vink/ping/"+e.project.PingKey+"/<b>nightly</b>")
 }
+
+func TestSelectModeAndBulkActions(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job-a", "prod")
+	e.monitor("job-b")
+	// the plain list offers Select; select mode picks rows and does not poll
+	e.get(projPath, false).has(t, `<a class="vk-btn" href="/o/homelab/p/prod?select=1">Select</a>`, `hx-trigger="every 15s`)
+	sel := e.get(projPath+"?select=1&tag=prod", false)
+	sel.has(t, `<form class="vk-swap" method="post" action="/o/homelab/p/prod/bulk?select=1&amp;tag=prod">`, `<div class="vk-bulk">`, `<a class="vk-btn" href="/o/homelab/p/prod?tag=prod">Done</a>`,
+		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
+	if strings.Contains(sel.body, `hx-trigger="every 15s`) || strings.Contains(sel.body, `value="job-b"`) || strings.Contains(sel.body, "Create monitor") {
+		t.Error("select mode polls, ignores the filter or offers Create")
+	}
+	bulk := func(form url.Values) string {
+		t.Helper()
+		r := e.post(projPath+"/bulk?select=1", form, false)
+		if r.code != 303 {
+			t.Fatalf("bulk %v: %d %s", form, r.code, r.body)
+		}
+		return r.hdr.Get("Location")
+	}
+	// nothing ticked and a bad tag change nothing
+	if loc := bulk(url.Values{"action": {"pause"}}); loc != "/o/homelab/p/prod?err=none&select=1" {
+		t.Errorf("nothing ticked: %s", loc)
+	}
+	e.get(projPath+"?err=none&select=1", false).has(t, "Tick at least one monitor first.")
+	if loc := bulk(url.Values{"action": {"tag-add"}, "tag": {"Not OK"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?err=tag&select=1" {
+		t.Errorf("bad tag: %s", loc)
+	}
+	// pause both, then one again: only changes count
+	if loc := bulk(url.Values{"action": {"pause"}, "slug": {"job-a", "job-b"}}); loc != "/o/homelab/p/prod?did=pause&n=2&select=1" {
+		t.Errorf("pause: %s", loc)
+	}
+	e.get(projPath+"?did=pause&n=2&select=1", false).has(t, "Paused 2 monitors.")
+	if loc := bulk(url.Values{"action": {"pause"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=pause&n=0&select=1" {
+		t.Errorf("pause again: %s", loc)
+	}
+	if loc := bulk(url.Values{"action": {"resume"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=resume&n=1&select=1" {
+		t.Errorf("resume: %s", loc)
+	}
+	ctx := context.Background()
+	a, _ := e.svc.MonitorBySlug(ctx, e.scope, "job-a")
+	b, _ := e.svc.MonitorBySlug(ctx, e.scope, "job-b")
+	if a.Paused || !b.Paused {
+		t.Errorf("paused: job-a %v, job-b %v", a.Paused, b.Paused)
+	}
+	// tags: add to both (job-a has it), remove from one
+	if loc := bulk(url.Values{"action": {"tag-add"}, "tag": {"prod"}, "slug": {"job-a", "job-b"}}); loc != "/o/homelab/p/prod?did=tag-add&n=1&select=1&t=prod" {
+		t.Errorf("tag add: %s", loc)
+	}
+	e.get(projPath+"?did=tag-add&n=1&select=1&t=prod", false).has(t, "Added the tag prod to 1 monitor.")
+	if loc := bulk(url.Values{"action": {"tag-remove"}, "tag": {"prod"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=tag-remove&n=1&select=1&t=prod" {
+		t.Errorf("tag remove: %s", loc)
+	}
+	a, _ = e.svc.MonitorBySlug(ctx, e.scope, "job-a")
+	b, _ = e.svc.MonitorBySlug(ctx, e.scope, "job-b")
+	if len(a.Tags) != 0 || len(b.Tags) != 1 || b.Tags[0] != "prod" {
+		t.Errorf("tags: job-a %v, job-b %v", a.Tags, b.Tags)
+	}
+	// an unknown action and another project's monitor are not found
+	if r := e.post(projPath+"/bulk?select=1", url.Values{"action": {"delete"}, "slug": {"job-a"}}, false); r.code != 404 {
+		t.Errorf("unknown action: %d", r.code)
+	}
+	if r := e.post("/o/acme/p/prod/bulk", url.Values{"action": {"pause"}, "slug": {"job-a"}}, false); r.code != 404 {
+		t.Errorf("another org: %d", r.code)
+	}
+}
