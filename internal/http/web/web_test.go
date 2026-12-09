@@ -1562,6 +1562,9 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 	// the switcher shows the empty org with its admin items, before homelab's
 	p := e.get(projPath, false)
 	p.has(t, `<div class="vk-menu__label"><span>empty</span><span class="vk-tag">admin</span><span class="vk-menu__acts"><a class="vk-menu__act" href="/o/empty/admin/projects?add=1">+ Project</a><a class="vk-menu__act" href="/o/empty/admin/projects">Settings</a></span></div></div>`)
+	if strings.Contains(p.body, "vk-menu__filter") {
+		t.Error("a short switcher has no filter field")
+	}
 	if strings.Index(p.body, "<span>empty</span>") > strings.Index(p.body, "<span>homelab</span>") {
 		t.Error("orgs are listed by slug")
 	}
@@ -1610,6 +1613,13 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 	}
 	e.get("/admin/audit", false).has(t, "created org <code>empty</code>")
 	e.get(projPath, false).has(t, `<span>acme</span><span class="vk-tag">owner</span>`, `<span>empty</span><span class="vk-tag">owner</span>`, `<span>homelab</span><span class="vk-tag">owner</span>`, `href="/o/empty/admin/projects?add=1">+ Project</a>`)
+	// from eight projects up the switcher starts with its filter field
+	for i := 0; i < switcherFilterFrom; i++ {
+		if _, err := e.svc.CreateProject(ctx, admin, empty.ID, "p"+string(rune('a'+i)), "P", "UTC"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.get(projPath, false).has(t, `<div class="vk-menu"><input class="vk-input vk-menu__filter" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off"><div class="vk-menu__group">`)
 }
 
 func TestMembersInvitesAndOwnerActions(t *testing.T) {

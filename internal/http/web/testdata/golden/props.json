@@ -1008,6 +1008,25 @@
   }
  },
  {
+  "name": "menu-filter",
+  "component": "Menu",
+  "props": {
+   "filter": "Find a project",
+   "groups": [
+    {
+     "label": "w4j",
+     "role": "owner",
+     "items": [
+      {
+       "label": "homelab",
+       "href": "/o/w4j/p/homelab"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
   "name": "menu-user",
   "component": "Menu",
   "props": {

@@ -231,10 +231,10 @@
       '<details class="vk-popover vk-popover--end"' + (p.open === 'user' ? ' open' : '') + '><summary class="vk-top__user" title="' + esc(user) + '">' + esc(user.charAt(0).toUpperCase()) + '</summary>' + (p.userMenu || '') + '</details></header>';
   }
 
-  /* popover panel for the switcher and user menus. groups: [{ label, role, actions: [{ label, href }], items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline. A group's actions sit at the right of its label row */
+  /* popover panel for the switcher and user menus. groups: [{ label, role, actions: [{ label, href }], items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline. A group's actions sit at the right of its label row. `filter` (its placeholder) puts a field first that narrows the items as you type; wire() runs it */
   function Menu(p) {
     p = p || {};
-    return '<div class="vk-menu">' + (p.groups || []).map(function (g) {
+    return '<div class="vk-menu">' + (p.filter ? '<input class="vk-input vk-menu__filter" type="search" placeholder="' + esc(p.filter) + '" aria-label="' + esc(p.filter) + '" autocomplete="off">' : '') + (p.groups || []).map(function (g) {
       return '<div class="vk-menu__group">' + (g.label ? '<div class="vk-menu__label"><span>' + esc(g.label) + '</span>' + (g.role ? Tag({ label: g.role }) : '') +
         (g.actions && g.actions.length ? '<span class="vk-menu__acts">' + g.actions.map(function (a) { return '<a class="vk-menu__act" href="' + esc(a.href || '#') + '">' + esc(a.label) + '</a>'; }).join('') + '</span>' : '') + '</div>' : '') +
         (g.items || []).map(function (it) {
@@ -378,6 +378,23 @@
       document.addEventListener('click', function (e) { document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { d.open = false; d.querySelector('summary').focus(); }); });
     }
+    root.querySelectorAll('.vk-menu__filter').forEach(function (f) {
+      if (f.__vk) return; f.__vk = 1;
+      var menu = f.parentNode, pop = menu.parentNode;
+      var run = function () {
+        var q = f.value.trim().toLowerCase(), first = true;
+        menu.querySelectorAll('.vk-menu__group').forEach(function (g) {
+          var label = g.querySelector('.vk-menu__label > span'), inLabel = label && label.textContent.toLowerCase().indexOf(q) === 0, any = false;
+          g.querySelectorAll('.vk-menu__item').forEach(function (it) { var ok = !q || inLabel || it.firstChild.textContent.toLowerCase().indexOf(q) >= 0; it.hidden = !ok; if (ok) any = true; });
+          g.hidden = !!q && (!label || !(any || inLabel));
+          if (g.previousElementSibling && g.previousElementSibling.tagName === 'HR') g.previousElementSibling.hidden = g.hidden || first;
+          if (!g.hidden) first = false;
+        });
+      };
+      f.addEventListener('input', run);
+      f.addEventListener('keydown', function (e) { if (e.key !== 'Enter') return; e.preventDefault(); var first = menu.querySelector('.vk-menu__group:not([hidden]) .vk-menu__item:not([hidden])'); if (first) first.click(); });
+      pop.addEventListener('toggle', function () { f.value = ''; run(); if (pop.open && window.matchMedia('(hover: hover)').matches) f.focus(); });
+    });
     root.querySelectorAll('.vk-switch').forEach(function (s) {
       if (s.__vk) return; s.__vk = 1;
       s.addEventListener('click', function () { if (s.hasAttribute('hx-post')) return; var on = s.getAttribute('aria-checked') !== 'true';

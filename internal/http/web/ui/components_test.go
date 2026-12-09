@@ -167,7 +167,7 @@ func render(t *testing.T, c goldenCase) string {
 			}
 			groups = append(groups, g)
 		}
-		return string(Menu(groups))
+		return string(MenuFiltered(str("filter"), groups))
 	case "StateCounts":
 		n := func(k string) int { v, _ := p[k].(float64); return int(v) }
 		return string(StateCounts(StateCountsProps{Down: n("down"), Late: n("late"), Up: n("up"), Paused: n("paused"), New: n("new"), Problems: boolean("problems")}))

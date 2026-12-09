@@ -729,9 +729,16 @@ type MenuGroup struct {
 }
 
 // Menu renders the popover panel of the switcher and user menus.
-func Menu(groups []MenuGroup) HTML {
+func Menu(groups []MenuGroup) HTML { return MenuFiltered("", groups) }
+
+// MenuFiltered is Menu with a field first that narrows the items as the
+// viewer types; filter is its placeholder, and empty means no field.
+func MenuFiltered(filter string, groups []MenuGroup) HTML {
 	var b strings.Builder
 	b.WriteString(`<div class="vk-menu">`)
+	if filter != "" {
+		b.WriteString(`<input class="vk-input vk-menu__filter" type="search" placeholder="` + esc(filter) + `" aria-label="` + esc(filter) + `" autocomplete="off">`)
+	}
 	for i, g := range groups {
 		if i > 0 {
 			b.WriteString(`<hr class="vk-menu__sep">`)

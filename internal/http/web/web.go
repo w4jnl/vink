@@ -365,6 +365,10 @@ func (h *Web) baseFor(c *reqCtx, title, section string) base {
 	return b
 }
 
+// switcherFilterFrom is the number of projects from which the switcher
+// gets its filter field; below it the list fits a glance.
+const switcherFilterFrom = 8
+
 // menus builds the switcher (every org and project the viewer can see,
 // problem counts, + Project and Settings on an org's row for its admins,
 // All projects at the end) and the user
@@ -444,7 +448,11 @@ func (h *Web) menus(c *reqCtx, b *base) {
 			Meta: ui.HTML(`<span class="vk-counts__none">` + strconv.Itoa(len(projects)) + `</span>`),
 		}}})
 	}
-	b.Menu = ui.Menu(groups)
+	filter := ""
+	if len(projects) >= switcherFilterFrom {
+		filter = "Find a project"
+	}
+	b.Menu = ui.MenuFiltered(filter, groups)
 	role := ""
 	if p.InstanceAdmin {
 		role = "instance admin"

@@ -40,7 +40,7 @@ export declare function Panel(props: { title?: string; note?: string; body?: str
 export declare function TopBar(props: { org?: string; project?: string; section?: 'monitors' | 'incidents' | 'settings' | 'none' | 'org'; incidents?: number; user?: string;
   hrefs?: Partial<Record<'home' | 'monitors' | 'incidents' | 'settings', string>>; menu?: string; userMenu?: string; open?: 'switcher' | 'user' }): string;
 /** Popover panel for the switcher and user menus. `meta` is trusted HTML. */
-export declare function Menu(props: { groups: Array<{ label?: string; role?: string; actions?: Array<{ label: string; href?: string }>; items: Array<{ label: string; href?: string; current?: boolean; meta?: string; quiet?: boolean }> }> }): string;
+export declare function Menu(props: { filter?: string; groups: Array<{ label?: string; role?: string; actions?: Array<{ label: string; href?: string }>; items: Array<{ label: string; href?: string; current?: boolean; meta?: string; quiet?: boolean }> }> }): string;
 /** Monitors per state as glyph + number; `problems` shows only down and late, or "all up". */
 export declare function StateCounts(props: { down?: number; late?: number; up?: number; paused?: number; new?: number; problems?: boolean }): string;
 /** Initial in a 28px circle. */
