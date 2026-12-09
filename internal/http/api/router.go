@@ -74,6 +74,7 @@ func (a *API) Mount(mux *http.ServeMux) {
 	a.register(mux, "GET", "/incidents", a.listIncidents, false)
 	a.register(mux, "GET", "/incidents/{id}", a.getIncident, false)
 	a.register(mux, "POST", "/incidents/{id}/ack", a.ackIncident, false)
+	a.register(mux, "PUT", "/incidents/{id}/note", a.noteIncident, false)
 	a.register(mux, "GET", "/channels", a.listChannels, false)
 	a.register(mux, "POST", "/channels", a.createChannel, false)
 	a.register(mux, "GET", "/channels/{id}", a.getChannel, false)

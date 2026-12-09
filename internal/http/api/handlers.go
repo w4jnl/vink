@@ -474,6 +474,19 @@ func (a *API) getIncident(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (a *API) noteIncident(w http.ResponseWriter, r *http.Request) error {
+	var in IncidentNoteIn
+	if err := decodeJSON(r, &in); err != nil {
+		return err
+	}
+	inc, err := a.svc.SetIncidentNote(r.Context(), scope(r), r.PathValue("id"), in.Note)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, incidentOut(inc))
+	return nil
+}
+
 func (a *API) ackIncident(w http.ResponseWriter, r *http.Request) error {
 	inc, err := a.svc.AckIncident(r.Context(), scope(r), r.PathValue("id"))
 	if err != nil {

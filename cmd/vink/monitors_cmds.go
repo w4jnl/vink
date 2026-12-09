@@ -271,10 +271,13 @@ func newActionCmd(g *globals, use, short, verb string) *cobra.Command {
 
 func newAckCmd(g *globals) *cobra.Command {
 	f := &clientFlags{g: g}
+	var note string
 	cmd := &cobra.Command{
 		Use:   "ack <incident id>",
 		Short: "Acknowledge an incident, which silences repeat notifications",
-		Args:  cobra.ExactArgs(1),
+		Long: "Acknowledge an open incident, which silences repeat notifications.\n\n" +
+			"--note also writes a line about it, at most 280 characters. Status pages\nthat list incidents show the note, so write it for their readers.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, _, _, _, err := f.connect(cmd)
 			if err != nil {
@@ -287,12 +290,18 @@ func newAckCmd(g *globals) *cobra.Command {
 			if err := c.Do(cmd.Context(), "POST", "/incidents/"+url.PathEscape(args[0])+"/ack", nil, &inc); err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("note") {
+				if err := c.Do(cmd.Context(), "PUT", "/incidents/"+url.PathEscape(args[0])+"/note", map[string]string{"note": note}, &inc); err != nil {
+					return fmt.Errorf("acknowledged, but the note was not saved: %w", err)
+				}
+			}
 			if !f.quiet {
 				fmt.Fprintf(cmd.OutOrStdout(), "acknowledged incident %s (%s)\n", inc.ID, inc.Monitor)
 			}
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&note, "note", "", "a line about the incident, shown on status pages that list it")
 	f.add(cmd, false)
 	return cmd
 }

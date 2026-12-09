@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/domain"
@@ -18,13 +20,14 @@ type incidentRow struct {
 	OpenEventID              string
 	CloseEventID             *string
 	Slug, Name, Tags, Reason string
+	Note                     string
 }
 
 func incidentFrom(r incidentRow) *domain.Incident {
 	inc := &domain.Incident{
 		ID: r.ID, MonitorID: r.MonitorID, MonitorSlug: r.Slug, MonitorName: r.Name, MonitorTags: domain.ParseTags(r.Tags), Reason: r.Reason,
 		ProjectID: r.ProjectID, OpenedAt: domain.FromMillis(r.OpenedAt), ResolvedAt: domain.FromMillisPtr(r.ResolvedAt),
-		AckedBy: strp(r.AckedBy), AckedAt: domain.FromMillisPtr(r.AckedAt), OpenEventID: r.OpenEventID, CloseEventID: strp(r.CloseEventID),
+		AckedBy: strp(r.AckedBy), AckedAt: domain.FromMillisPtr(r.AckedAt), OpenEventID: r.OpenEventID, CloseEventID: strp(r.CloseEventID), Note: r.Note,
 	}
 	if inc.MonitorTags == nil {
 		inc.MonitorTags = []string{}
@@ -48,7 +51,7 @@ func (s *Service) ListIncidents(ctx context.Context, sc domain.Scope, openOnly b
 			return nil, err
 		}
 		for _, r := range rows {
-			out = append(out, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason}))
+			out = append(out, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason, r.Note}))
 		}
 		return out, nil
 	}
@@ -57,7 +60,7 @@ func (s *Service) ListIncidents(ctx context.Context, sc domain.Scope, openOnly b
 		return nil, err
 	}
 	for _, r := range rows {
-		out = append(out, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason}))
+		out = append(out, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason, r.Note}))
 	}
 	return out, nil
 }
@@ -75,7 +78,46 @@ func (s *Service) Incident(ctx context.Context, sc domain.Scope, id string) (*do
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "incident")
 	}
-	return incidentFrom(incidentRow{row.ID, row.MonitorID, row.ProjectID, row.OpenedAt, row.ResolvedAt, row.AckedBy, row.AckedAt, row.OpenEventID, row.CloseEventID, m.Slug, m.Name, m.Tags, row.Reason}), nil
+	return incidentFrom(incidentRow{row.ID, row.MonitorID, row.ProjectID, row.OpenedAt, row.ResolvedAt, row.AckedBy, row.AckedAt, row.OpenEventID, row.CloseEventID, m.Slug, m.Name, m.Tags, row.Reason, row.Note}), nil
+}
+
+// IncidentNoteMax is the longest note an incident takes, in characters.
+const IncidentNoteMax = 280
+
+// SetIncidentNote writes or clears the note on an incident, open or
+// resolved. It is one line of plain text for people: status pages that
+// list incidents show it.
+func (s *Service) SetIncidentNote(ctx context.Context, sc domain.Scope, id, note string) (*domain.Incident, error) {
+	if err := requireOperate(sc); err != nil {
+		return nil, err
+	}
+	note = strings.Join(strings.Fields(note), " ")
+	if utf8.RuneCountInString(note) > IncidentNoteMax {
+		return nil, &domain.ValidationError{Errors: []domain.FieldError{{Field: "note", Msg: "is at most 280 characters"}}}
+	}
+	inc, err := s.Incident(ctx, sc, id)
+	if err != nil {
+		return nil, err
+	}
+	if inc.Note == note {
+		return inc, nil
+	}
+	err = s.db.Tx(ctx, func(q *db.Queries) error {
+		n, err := q.SetIncidentNote(ctx, db.SetIncidentNoteParams{Note: note, ProjectID: sc.ProjectID, ID: id})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return domain.NotFound("incident")
+		}
+		e := projectEntry(sc, "incident.note", inc.MonitorSlug, inc.ID)
+		e.Detail = map[string]any{"incident": inc.ID, "note": note}
+		return s.record(ctx, q, sc, e)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Incident(ctx, sc, id)
 }
 
 // AckIncident silences repeats for an open incident.

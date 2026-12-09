@@ -911,6 +911,65 @@
   }
  },
  {
+  "name": "incidentrow-note",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "acked",
+   "ackedBy": "j",
+   "note": "Database failover in progress <eta 15:00>",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-add",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "open",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-add-resolved",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "lasted 12 min",
+   "state": "resolved",
+   "resolved": "04:42",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-form",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "open",
+   "note": "Looking into it",
+   "noteHref": "x",
+   "noteAction": "/o/w4j/p/homelab/incidents/01A/note",
+   "noteCancel": "/o/w4j/p/homelab/incidents",
+   "noteExtra": "<input type=\"hidden\" name=\"_csrf\" value=\"t\">"
+  }
+ },
+ {
   "name": "settingsrow",
   "component": "SettingsRow",
   "props": {

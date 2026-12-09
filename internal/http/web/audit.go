@@ -505,6 +505,11 @@ func auditText(e service.AuditEntry, now time.Time) ui.HTML {
 		return ui.HTML("revoked the invite for " + who)
 	case "incident.ack":
 		return ui.HTML("acked the incident on " + target)
+	case "incident.note":
+		if note := detailString(e.Detail, "note"); note != "" {
+			return ui.HTML("wrote a note on the incident on " + target + ": " + esc(note))
+		}
+		return ui.HTML("cleared the note on the incident on " + target)
 	case "user.create":
 		if detailString(e.Detail, "invite") != "" {
 			return ui.HTML("created the account " + who + " from an invite")

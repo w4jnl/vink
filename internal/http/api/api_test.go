@@ -434,6 +434,17 @@ func TestObservationsEventsIncidentsStatus(t *testing.T) {
 	if r.code != 200 || one.AckedAt == nil || one.AckedBy != "user:j" {
 		t.Fatalf("ack: %d %+v", r.code, one)
 	}
+	if r := e.key(e.ro, "PUT", "/incidents/"+one.ID+"/note", map[string]any{"note": "x"}); r.code != 403 {
+		t.Errorf("ro note: %d", r.code)
+	}
+	r = e.key(e.rw, "PUT", "/incidents/"+one.ID+"/note", map[string]any{"note": "Failover in progress"})
+	r.json(t, &one)
+	if r.code != 200 || one.Note != "Failover in progress" {
+		t.Fatalf("note: %d %+v", r.code, one)
+	}
+	if r := e.key(e.rw, "PUT", "/incidents/"+one.ID+"/note", map[string]any{"note": strings.Repeat("x", 281)}); r.code != 422 {
+		t.Errorf("long note: %d", r.code)
+	}
 	r = e.key(e.rw, "GET", "/status", nil)
 	var st StatusOut
 	r.json(t, &st)

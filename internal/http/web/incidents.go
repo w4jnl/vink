@@ -25,6 +25,9 @@ type incidentsData struct {
 	PeriodLabel   string
 	Open          []ui.IncidentRowProps
 	Resolved      []ui.IncidentRowProps
+	// Noting is set while a note form is open: the page does not poll
+	// then, so the form is not replaced under the writer.
+	Noting bool
 }
 
 var periods = map[string]struct {
@@ -80,6 +83,23 @@ func (h *Web) incidentsData(c *reqCtx) (incidentsData, error) {
 		row := ui.IncidentRowProps{
 			Name: inc.MonitorName, Slug: inc.MonitorSlug, Href: c.projectPath() + "/m/" + inc.MonitorSlug,
 			Reason: reasonText(inc, loc), OpenedAbs: view.Abs(inc.OpenedAt, loc),
+		}
+		row.Note = inc.Note
+		if c.scope.CanOperate() {
+			// the filters ride along, so the form opens in the list as it is
+			back := url.Values{"period": {period}}
+			if tag != "" {
+				back.Set("tag", tag)
+			}
+			cancel := d.IncidentsPath + "?" + back.Encode()
+			back.Set("note", inc.ID)
+			row.NoteHref = d.IncidentsPath + "?" + back.Encode()
+			if q.Get("note") == inc.ID {
+				d.Noting = true
+				row.NoteAction = d.IncidentsPath + "/" + inc.ID + "/note"
+				row.NoteCancel = cancel
+				row.NoteExtra = ui.HTML(`<input type="hidden" name="_csrf" value="` + c.csrf() + `"><input type="hidden" name="next"` + ui.Attr("value", cancel) + `>`)
+			}
 		}
 		if inc.Open() {
 			d.OpenCount++
@@ -179,6 +199,25 @@ func (h *Web) incidents(c *reqCtx) error {
 		return h.render(c, http.StatusOK, "incidents", "incidents-main", d)
 	}
 	return h.render(c, http.StatusOK, "incidents", "layout", d)
+}
+
+// noteIncident saves the note form of one incident and goes back to the
+// list it was opened from.
+func (h *Web) noteIncident(c *reqCtx) error {
+	if _, err := h.svc.SetIncidentNote(c.r.Context(), c.scope, c.r.PathValue("id"), c.r.PostFormValue("note")); err != nil {
+		if ve, ok := domain.AsValidation(err); ok {
+			// the field's maxlength keeps a browser from getting here
+			return h.authPage(c, http.StatusUnprocessableEntity, authPage{Heading: "The note was not saved", Lead: "A note " + ve.Errors[0].Msg + ".",
+				Actions: []ui.ButtonProps{{Label: "Back to incidents", Variant: "primary", Href: c.projectPath() + "/incidents"}}})
+		}
+		return err
+	}
+	back := c.projectPath() + "/incidents"
+	if next := c.r.PostFormValue("next"); strings.HasPrefix(next, back+"?") {
+		back = next
+	}
+	http.Redirect(c.w, c.r, back, http.StatusSeeOther)
+	return nil
 }
 
 func (h *Web) ackIncident(c *reqCtx) error {

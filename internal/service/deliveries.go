@@ -123,7 +123,7 @@ func (s *Service) BuildNotification(ctx context.Context, d domain.Delivery) (*no
 		return nil, err
 	}
 	if inc, err := q.GetOpenIncidentForMonitor(ctx, db.GetOpenIncidentForMonitorParams{ProjectID: d.ProjectID, MonitorID: d.MonitorID}); err == nil {
-		n.Incident = incidentFrom(incidentRow{inc.ID, inc.MonitorID, inc.ProjectID, inc.OpenedAt, inc.ResolvedAt, inc.AckedBy, inc.AckedAt, inc.OpenEventID, inc.CloseEventID, m.Slug, m.Name, m.TagsJSON(), n.Event.Reason})
+		n.Incident = incidentFrom(incidentRow{inc.ID, inc.MonitorID, inc.ProjectID, inc.OpenedAt, inc.ResolvedAt, inc.AckedBy, inc.AckedAt, inc.OpenEventID, inc.CloseEventID, m.Slug, m.Name, m.TagsJSON(), n.Event.Reason, inc.Note})
 	} else if !db.IsNotFound(err) {
 		return nil, err
 	}

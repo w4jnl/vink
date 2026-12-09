@@ -925,6 +925,13 @@ type IncidentRowProps struct {
 	Resolved  string
 	// AckHTML replaces the plain Ack button, for a form. Trusted.
 	AckHTML HTML
+	// Note is the line people wrote about the incident. NoteHref is the
+	// link that opens its form, for those who may write it. NoteAction
+	// set renders the form in place, with NoteCancel as the way out and
+	// NoteExtra (trusted, the CSRF field) inside it.
+	Note, NoteHref         string
+	NoteAction, NoteCancel string
+	NoteExtra              HTML
 }
 
 // IncidentRow renders one incident row.
@@ -954,6 +961,29 @@ func IncidentRow(p IncidentRowProps) HTML {
 		}
 	default:
 		act = "<span>resolved " + esc(p.Resolved) + "</span>"
+		if p.NoteHref != "" && p.Note == "" && p.NoteAction == "" {
+			act += `<a class="vk-link" href="` + esc(p.NoteHref) + `">add note</a>`
+		}
+	}
+	note := ""
+	switch {
+	case p.NoteAction != "":
+		cancel := p.NoteCancel
+		if cancel == "" {
+			cancel = "#"
+		}
+		note = `<form class="vk-irow__note vk-irow__note--form" method="post" action="` + esc(p.NoteAction) + `">` + string(p.NoteExtra) +
+			`<input class="vk-input" type="text" name="note" value="` + esc(p.Note) + `" maxlength="280" aria-label="Note" placeholder="What is going on, in a sentence" autocomplete="off" autofocus>` +
+			string(Button(ButtonProps{Label: "Save", Variant: "primary", Type: "submit"})) + string(Button(ButtonProps{Label: "Cancel", Href: cancel})) +
+			`<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>`
+	case p.Note != "":
+		note = `<div class="vk-irow__note"><span>` + esc(p.Note) + `</span>`
+		if p.NoteHref != "" {
+			note += `<a class="vk-link" href="` + esc(p.NoteHref) + `">Edit note</a>`
+		}
+		note += `</div>`
+	case p.NoteHref != "" && s != "resolved":
+		note = `<div class="vk-irow__note"><a class="vk-link" href="` + esc(p.NoteHref) + `">Add a note</a></div>`
 	}
 	href := p.Href
 	if href == "" {
@@ -972,7 +1002,7 @@ func IncidentRow(p IncidentRowProps) HTML {
 		`<span class="vk-irow__data" title="` + esc(p.Reason) + `">` + esc(p.Reason) + `</span>` +
 		`<span class="vk-irow__data" title="` + esc(p.OpenedAbs) + `">` + esc(p.Opened) + `</span>` +
 		`<span class="vk-irow__data` + live + `">` + esc(p.Duration) + `</span>` +
-		`<span class="vk-irow__act">` + act + `</span></div>`)
+		`<span class="vk-irow__act">` + act + `</span></div>` + note)
 }
 
 // Cell is one fixed-width cell of a settings row.

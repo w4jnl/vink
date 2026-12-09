@@ -119,7 +119,9 @@ The people, hosts, keys and incidents in the screens are made up.
 - **Past incidents** is a `vk-status__group` after Open incidents, headed "Past incidents", with
   one `vk-status__item` per incident resolved in the window, newest first: the monitor (with its
   project on an org page) and, in `vk-muted vk-mono`, the day and time it opened and how long it
-  lasted (`3 Oct 09:29 · 12 min`). Nothing says why: the reason stays inside vink. With no
+  lasted (`3 Oct 09:29 · 12 min`). Nothing says why: the reason stays inside vink. The one
+  exception is the note someone wrote on the incident (see IncidentRow): it follows the line in
+  `vk-status__note`, under open and past incidents alike. With no
   incident in the window the group reads "No incidents in the last 30 days." in `vk-muted`.
 - **Time** is the project's timezone on a project page; on an org page, the timezone its projects
   share, else UTC, and the footer names it.

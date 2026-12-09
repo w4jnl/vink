@@ -226,9 +226,12 @@ func TestCLIPingRunLogsStatusAck(t *testing.T) {
 		t.Fatalf("status down: %d %s %s", code, out, errs)
 	}
 	incidents, _ := e.svc.ListIncidents(context.Background(), e.scope, true, 0, time.Time{})
-	out, _, code = e.run("", "ack", incidents[0].ID)
+	out, _, code = e.run("", "ack", incidents[0].ID, "--note", "Looking into it")
 	if code != 0 || !strings.Contains(out, "acknowledged incident") {
 		t.Fatalf("ack: %d %s", code, out)
+	}
+	if noted, _ := e.svc.Incident(context.Background(), e.scope, incidents[0].ID); noted.Note != "Looking into it" {
+		t.Errorf("ack --note: %q", noted.Note)
 	}
 	out, _, _ = e.run("", "status")
 	if !strings.Contains(out, "acked by key:") {

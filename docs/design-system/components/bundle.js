@@ -286,16 +286,24 @@
     }).join('') + '</nav>';
   }
 
-  /* one incident: open (with Ack), acked (who over when), or resolved (muted). The name links to the monitor. */
+  /* one incident: open (with Ack), acked (who over when), or resolved (muted). The name links to the monitor.
+     A note line follows the row: `note` (text), `noteHref` (the link that opens its form, for people who may write it), or the form itself when `noteAction` is set
+     (`noteCancel`, and `noteExtra`: trusted HTML inside the form, the CSRF field). */
   function IncidentRow(p) {
     p = p || {}; var s = p.state || 'open', done = s === 'resolved', by = 'acked by ' + (p.ackedBy || 'j');
-    var act = s === 'open' ? Button({ label: 'Ack' }) : s === 'acked' ? '<span title="' + esc(by) + '">' + esc(by) + '</span>' + (p.ackedAt ? '<span>' + esc(p.ackedAt) + '</span>' : '') : '<span>resolved ' + esc(p.resolved || '') + '</span>';
+    var act = s === 'open' ? Button({ label: 'Ack' }) : s === 'acked' ? '<span title="' + esc(by) + '">' + esc(by) + '</span>' + (p.ackedAt ? '<span>' + esc(p.ackedAt) + '</span>' : '') : '<span>resolved ' + esc(p.resolved || '') + '</span>' + (p.noteHref && !p.note && !p.noteAction ? '<a class="vk-link" href="' + esc(p.noteHref) + '">add note</a>' : '');
+    var note = '';
+    if (p.noteAction) note = '<form class="vk-irow__note vk-irow__note--form" method="post" action="' + esc(p.noteAction) + '">' + (p.noteExtra || '') +
+      '<input class="vk-input" type="text" name="note" value="' + esc(p.note || '') + '" maxlength="280" aria-label="Note" placeholder="What is going on, in a sentence" autocomplete="off" autofocus>' +
+      Button({ label: 'Save', variant: 'primary', type: 'submit' }) + Button({ label: 'Cancel', href: p.noteCancel || '#' }) + '<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>';
+    else if (p.note) note = '<div class="vk-irow__note"><span>' + esc(p.note) + '</span>' + (p.noteHref ? '<a class="vk-link" href="' + esc(p.noteHref) + '">Edit note</a>' : '') + '</div>';
+    else if (p.noteHref && !done) note = '<div class="vk-irow__note"><a class="vk-link" href="' + esc(p.noteHref) + '">Add a note</a></div>';
     return '<div class="vk-irow vk-irow--' + esc(s) + '">' + glyph(done ? 'up' : 'down') +
       '<a class="vk-irow__name" href="' + esc(p.href || '#') + '"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></a>' +
       '<span class="vk-irow__data" title="' + esc(p.reason) + '">' + esc(p.reason) + '</span>' +
       '<span class="vk-irow__data" title="' + esc(p.openedAbs || '') + '">' + esc(p.opened) + '</span>' +
       '<span class="vk-irow__data' + (done ? '' : ' vk-irow__data--live') + '">' + esc(p.duration) + '</span>' +
-      '<span class="vk-irow__act">' + act + '</span></div>';
+      '<span class="vk-irow__act">' + act + '</span></div>' + note;
   }
 
   /* one row of a settings list; `prose: true` sets `sub` as a sentence instead of mono data; `href` makes the title a link (opens a drawer), `current` marks the open one. cells: [{text | html, size: 's'|'m'|'l', mono, ink}]; `lead`, `titleHtml`, `actions` are trusted HTML.

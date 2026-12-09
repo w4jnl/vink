@@ -768,6 +768,32 @@ func TestIncidentsPage(t *testing.T) {
 	}
 	p = e.get(projPath+"/incidents?period=7d&tag=other", false)
 	p.has(t, "No resolved incidents", `name="period" value="7d" checked`)
+
+	// a note: offered on the resolved row, written in a form that stops the polling, shown with Edit
+	id := incs[0].ID
+	p = e.get(projPath+"/incidents", false)
+	p.has(t, `<span>resolved 15:00</span><a class="vk-link" href="/o/homelab/p/prod/incidents?note=`+id+`&amp;period=30d">add note</a>`, `hx-trigger="every 15s`)
+	form := e.get(projPath+"/incidents?note="+id+"&period=30d", false)
+	form.has(t, `<form class="vk-irow__note vk-irow__note--form" method="post" action="/o/homelab/p/prod/incidents/`+id+`/note"><input type="hidden" name="_csrf"`, `name="next" value="/o/homelab/p/prod/incidents?period=30d"`, `maxlength="280"`, "Shown on status pages that list incidents.")
+	if strings.Contains(form.body, `hx-trigger="every 15s`) {
+		t.Error("the page polls while a note form is open")
+	}
+	saved := e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {"  Disk was full;\n grew the <volume>  "}, "next": {projPath + "/incidents?period=30d"}}, false)
+	if saved.code != 303 || saved.hdr.Get("Location") != projPath+"/incidents?period=30d" {
+		t.Fatalf("save note: %d %s", saved.code, saved.hdr.Get("Location"))
+	}
+	e.get(projPath+"/incidents", false).has(t, `<div class="vk-irow__note"><span>Disk was full; grew the &lt;volume&gt;</span><a class="vk-link" href="/o/homelab/p/prod/incidents?note=`+id+`&amp;period=30d">Edit note</a></div>`)
+	if r := e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {strings.Repeat("x", 281)}}, false); r.code != 422 {
+		t.Errorf("long note: %d", r.code)
+	}
+	if r := e.post("/o/acme/p/prod/incidents/"+id+"/note", url.Values{"note": {"x"}}, false); r.code != 404 {
+		t.Errorf("another org's incident: %d", r.code)
+	}
+	// an empty note clears it
+	_ = e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {""}}, false)
+	if cleared := e.get(projPath+"/incidents", false); strings.Contains(cleared.body, "vk-irow__note") {
+		t.Error("an empty note leaves a note line")
+	}
 }
 
 func TestSettingsTabs(t *testing.T) {
@@ -988,6 +1014,14 @@ func TestPublicStatusPage(t *testing.T) {
 		t.Fatalf("status page: %d %s", p.code, p.body)
 	}
 	p.has(t, "<h1>Homelab status</h1>", "vk-banner--down", "1 service down", "since 14:00", "<h2>prod</h2>", "<h2>backup</h2>", "Api", "Nightly", "vk-uptime", `aria-label="no data"`, "Open incidents", "powered by", `http-equiv="refresh"`, "updated 14:00:00 CEST")
+	if strings.Contains(p.body, "vk-status__note") {
+		t.Error("no note, no note line")
+	}
+	open, _ := e.svc.ListIncidents(ctx, e.scope, true, 0, time.Time{})
+	if _, err := e.svc.SetIncidentNote(ctx, e.scope, open[0].ID, "Failover in progress"); err != nil {
+		t.Fatal(err)
+	}
+	e.do("GET", "/s/homelab", nil, false, false).has(t, `<p class="vk-status__note">Failover in progress</p>`)
 	if strings.Contains(p.body, "no data up") {
 		t.Error("a monitor without data is labelled 'no data', not 'no data up'")
 	}

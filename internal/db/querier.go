@@ -287,6 +287,7 @@ type Querier interface {
 	RevokeOrgAPIKey(ctx context.Context, arg RevokeOrgAPIKeyParams) (int64, error)
 	RotatePingKey(ctx context.Context, arg RotatePingKeyParams) error
 	SetChannelEnabled(ctx context.Context, arg SetChannelEnabledParams) (Channel, error)
+	SetIncidentNote(ctx context.Context, arg SetIncidentNoteParams) (int64, error)
 	SetInstanceAdmin(ctx context.Context, arg SetInstanceAdminParams) (int64, error)
 	// tenancy: root (instance facts)
 	SetInstanceMeta(ctx context.Context, arg SetInstanceMetaParams) error

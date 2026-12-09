@@ -115,7 +115,7 @@ CREATE TABLE incidents (
   acked_at INTEGER,
   open_event_id TEXT NOT NULL,
   close_event_id TEXT
-);
+, note TEXT NOT NULL DEFAULT '');
 CREATE INDEX incidents_project_open ON incidents(project_id, resolved_at, opened_at DESC);
 CREATE INDEX incidents_monitor ON incidents(monitor_id);
 CREATE TABLE deliveries (
@@ -357,4 +357,5 @@ INSERT INTO "schema_migrations" (version) VALUES
   ('20261005000000'),
   ('20261006000000'),
   ('20261007000000'),
-  ('20261009000000');
+  ('20261009000000'),
+  ('20261209000000');

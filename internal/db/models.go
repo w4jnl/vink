@@ -122,6 +122,7 @@ type Incident struct {
 	AckedAt      *int64
 	OpenEventID  string
 	CloseEventID *string
+	Note         string
 }
 
 type InstanceMetum struct {

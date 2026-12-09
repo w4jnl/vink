@@ -139,6 +139,7 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/m/{slug}/delete", h.project(h.deleteMonitor))
 	mux.Handle("GET "+p+"/incidents", h.project(h.incidents))
 	mux.Handle("POST "+p+"/incidents/{id}/ack", h.project(h.ackIncident))
+	mux.Handle("POST "+p+"/incidents/{id}/note", h.project(h.noteIncident))
 	mux.Handle("GET "+p+"/settings", h.project(h.settingsRedirect))
 	mux.Handle("GET "+p+"/settings/{tab}", h.project(h.settings))
 	mux.Handle("POST "+p+"/settings/channels", h.project(h.saveChannel))
