@@ -4,6 +4,29 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## 0.3.0 (2026-12-09)
+
+- **Incident notes.** People who may ack can write one line on an incident, open or resolved, up
+  to 280 characters: on the incidents page, with `PUT /api/v1/incidents/{id}/note`, or with
+  `vink ack <incident> --note "…"`. Status pages that list the incident show the note under the
+  monitor's name; the reason vink recorded still stays inside vink. This release adds a database
+  migration (`incidents.note`), applied at start as usual.
+- **Bulk actions on the monitor list.** `Select` beside Create monitor opens select mode: tick
+  rows (or All), then Pause, Resume, Add tag or Remove tag. Filters keep working there, so
+  "filter by tag, All, Pause" is three clicks.
+- **Response-time chart.** A pull monitor's drawer and history page chart the last 24 hours of
+  response times, with the median and the slowest in the legend.
+- **Projects overview.** `/projects` groups projects by org and shows each project's monitors by
+  state, with the total across all of them in the page head.
+- **A clearer project switcher.** Each org's row carries its own `+ Project` and `Settings`
+  instead of a repeated block under every org, `All projects` sits at the end, and from eight
+  projects up the menu starts with a "Find a project" field.
+- **Fixed:** the monitor drawer's sections touched each other and list headings sat on the rule
+  below them; the drawer's observations gave a time without a day; an instance admin saw every
+  org's events in one org's audit log; `/projects` marked Monitors as the current section; and
+  filtering the monitor list left `?partial=main` in the address bar, so a reload showed a bare
+  fragment.
+
 ## 0.2.4 (2026-12-08)
 
 - **Uptime bars are easier to read.** A 90-day bar (status pages, the monitor drawer) is now one
