@@ -716,11 +716,16 @@ type MenuItem struct {
 	Quiet   bool
 }
 
-// MenuGroup is one hairline-separated block of a Menu.
+// MenuAction is a small link at the right of a group's label row.
+type MenuAction struct{ Label, Href string }
+
+// MenuGroup is one hairline-separated block of a Menu. Actions need a
+// Label: they sit on its row.
 type MenuGroup struct {
-	Label string
-	Role  string
-	Items []MenuItem
+	Label   string
+	Role    string
+	Actions []MenuAction
+	Items   []MenuItem
 }
 
 // Menu renders the popover panel of the switcher and user menus.
@@ -736,6 +741,17 @@ func Menu(groups []MenuGroup) HTML {
 			b.WriteString(`<div class="vk-menu__label"><span>` + esc(g.Label) + `</span>`)
 			if g.Role != "" {
 				b.WriteString(string(Tag(g.Role)))
+			}
+			if len(g.Actions) > 0 {
+				b.WriteString(`<span class="vk-menu__acts">`)
+				for _, a := range g.Actions {
+					href := a.Href
+					if href == "" {
+						href = "#"
+					}
+					b.WriteString(`<a class="vk-menu__act" href="` + esc(href) + `">` + esc(a.Label) + `</a>`)
+				}
+				b.WriteString(`</span>`)
 			}
 			b.WriteString("</div>")
 		}

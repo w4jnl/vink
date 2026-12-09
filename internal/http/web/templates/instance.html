@@ -1,7 +1,7 @@
 {{define "content"}}<div class="vk-page vk-page--full" id="page"><main class="vk-main" id="instance">
 <div class="vk-main__head"><h1>Instance</h1><span class="vk-muted vk-mono">vink {{.Version}} · {{.Host}}</span></div>
 {{tabs .Tabs .Tab "Instance"}}
-<div id="tab"><div class="vk-tabhead"><p class="vk-lede">{{.Lede}}</p>{{if and (eq .Tab "orgs") (not .OrgPanel)}}{{button (dict "Label" "Add org" "Href" (print .Root "/admin/orgs?add=1"))}}{{end}}</div>
+<div id="tab" class="vk-swap"><div class="vk-tabhead"><p class="vk-lede">{{.Lede}}</p>{{if and (eq .Tab "orgs") (not .OrgPanel)}}{{button (dict "Label" "Add org" "Href" (print .Root "/admin/orgs?add=1"))}}{{end}}</div>
 {{if .Flash}}{{notice .Tone "" .Flash ""}}{{end}}
 {{if eq .Tab "orgs"}}{{template "instance-orgs" .}}{{else if eq .Tab "users"}}{{template "instance-users" .}}{{else if eq .Tab "keys"}}{{template "instance-keys" .}}{{else if eq .Tab "audit"}}{{template "instance-audit" .}}{{else}}{{template "instance-server" .}}{{end}}</div>
 </main></div>{{end}}

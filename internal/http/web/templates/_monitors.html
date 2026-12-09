@@ -4,7 +4,7 @@
 
 {{define "monitors-list"}}<div class="vk-list" id="list" hx-get="{{.ListPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="outerHTML">{{if .Rows}}{{range .Rows}}{{monitorrow .}}{{end}}{{else if .Filtered}}<div class="vk-empty"><h3>No monitors match</h3><p>Clear the filter or search for something else.</p></div>{{else}}{{emptystate .PingBase .PingKey}}{{end}}</div>{{end}}
 
-{{define "drawer"}}{{if .}}<div id="drawer-body" hx-get="{{.Path}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerHTML">
+{{define "drawer"}}{{if .}}<div id="drawer-body" class="vk-swap" hx-get="{{.Path}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerHTML">
 <div class="vk-drawer__head"><h1 class="vk-drawer__title">{{.Name}} <span class="vk-row__slug">{{.Slug}}</span></h1>
 <div class="vk-inline vk-inline--flush">{{statebadge .Badge}}{{range .Tags}}{{tag .}}{{end}}</div>
 <div class="vk-drawer__actions">{{if and .Pull (not .Paused)}}{{button (dict "Label" "Check now" "Type" "submit" "Attrs" (attrs "form" "check-form"))}}{{end}}{{if .Paused}}{{button (dict "Label" "Resume" "Type" "submit" "Attrs" (attrs "form" "resume-form"))}}{{else}}{{button (dict "Label" "Pause" "Type" "submit" "Attrs" (attrs "form" "pause-form"))}}{{end}}{{button (dict "Label" "Edit" "Href" (print .Path "/edit") "Attrs" (attrs "hx-get" (print .Path "/edit") "hx-target" "#drawer" "hx-push-url" "true"))}}{{button (dict "Label" "History" "Href" (print .Path "/history"))}}{{button (dict "Label" "Close" "Href" .ProjectPath "Attrs" (attrs "hx-get" (print .ProjectPath "?partial=drawer-empty") "hx-target" "#drawer" "hx-push-url" .ProjectPath "data-drawer-close" "1"))}}</div></div>

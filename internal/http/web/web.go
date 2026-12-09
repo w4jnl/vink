@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -365,7 +366,8 @@ func (h *Web) baseFor(c *reqCtx, title, section string) base {
 }
 
 // menus builds the switcher (every org and project the viewer can see,
-// problem counts, New project and Org settings for admins) and the user
+// problem counts, + Project and Settings on an org's row for its admins,
+// All projects at the end) and the user
 // menu. On an org page the switcher still shows the last project there;
 // on a page without one (account, instance admin, the chooser) it shows
 // the last project the viewer opened, so the top bar is always a way out.
@@ -401,7 +403,7 @@ func (h *Web) menus(c *reqCtx, b *base) {
 		}
 	}
 	// every org the viewer has a role in comes first, so an org without
-	// projects still shows with New project and Org settings
+	// projects still shows with its actions
 	type orgGroup struct {
 		group ui.MenuGroup
 		role  domain.Role
@@ -428,13 +430,19 @@ func (h *Web) menus(c *reqCtx, b *base) {
 	var groups []ui.MenuGroup
 	for _, slug := range order {
 		g := byOrg[slug]
-		groups = append(groups, g.group)
 		if p.InstanceAdmin || g.role.AtLeast(domain.RoleAdmin) {
-			groups = append(groups, ui.MenuGroup{Items: []ui.MenuItem{
-				{Label: "New project", Href: c.href("/o/" + slug + "/admin/projects?add=1"), Quiet: true},
-				{Label: "Org settings", Href: c.href("/o/" + slug + "/admin/projects"), Quiet: true},
-			}})
+			g.group.Actions = []ui.MenuAction{
+				{Label: "+ Project", Href: c.href("/o/" + slug + "/admin/projects?add=1")},
+				{Label: "Settings", Href: c.href("/o/" + slug + "/admin/projects")},
+			}
 		}
+		groups = append(groups, g.group)
+	}
+	if len(projects) > 1 {
+		groups = append(groups, ui.MenuGroup{Items: []ui.MenuItem{{
+			Label: "All projects", Href: c.href("/projects"), Quiet: true,
+			Meta: ui.HTML(`<span class="vk-counts__none">` + strconv.Itoa(len(projects)) + `</span>`),
+		}}})
 	}
 	b.Menu = ui.Menu(groups)
 	role := ""

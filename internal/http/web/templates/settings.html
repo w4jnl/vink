@@ -1,4 +1,4 @@
-{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main" id="settings"><div class="vk-main__head"><h1>Settings</h1></div>{{tabs .Tabs .Tab "Settings"}}<div id="tab">{{template "settings-tab" .}}</div></main></div>{{end}}
+{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main" id="settings"><div class="vk-main__head"><h1>Settings</h1></div>{{tabs .Tabs .Tab "Settings"}}<div id="tab" class="vk-swap">{{template "settings-tab" .}}</div></main></div>{{end}}
 
 {{define "settings-tab"}}{{if eq .Tab "channels"}}{{template "settings-channels" .}}{{else if eq .Tab "routes"}}{{template "settings-routes" .}}{{else if eq .Tab "maintenance"}}{{template "settings-maintenance" .}}{{else if eq .Tab "pages"}}{{template "settings-pages" .}}{{else if eq .Tab "keys"}}{{template "settings-keys" .}}{{else}}<div class="vk-tabhead"><p class="vk-lede">{{.Lede}}</p></div><div class="vk-empty"><h3>Not yet</h3><p>{{.ComingSoon}}</p></div>{{end}}{{end}}
 

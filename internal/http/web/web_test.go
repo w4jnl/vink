@@ -226,9 +226,8 @@ func TestTopBarMenusAndOrgShell(t *testing.T) {
 	e := newEnv(t)
 	e.monitor("job", "prod")
 	p := e.get(projPath, false)
-	p.has(t, `<details class="vk-popover vk-top__switch"><summary class="vk-top__crumb" title="Switch project">homelab / <b>prod</b>`, `class="vk-menu"`, `<div class="vk-menu__label"><span>homelab</span><span class="vk-tag">admin</span></div>`,
+	p.has(t, `<details class="vk-popover vk-top__switch"><summary class="vk-top__crumb" title="Switch project">homelab / <b>prod</b>`, `class="vk-menu"`, `<div class="vk-menu__label"><span>homelab</span><span class="vk-tag">admin</span><span class="vk-menu__acts"><a class="vk-menu__act" href="/o/homelab/admin/projects?add=1">+ Project</a><a class="vk-menu__act" href="/o/homelab/admin/projects">Settings</a></span></div>`,
 		`<a class="vk-menu__item" href="/o/homelab/p/prod" aria-current="page"><span>prod</span><span class="vk-menu__meta"><span class="vk-counts"><span class="vk-counts__n vk-counts__n--up">`, "all up",
-		`<a class="vk-menu__item vk-menu__item--quiet" href="/o/homelab/admin/projects?add=1"><span>New project</span></a>`, `href="/o/homelab/admin/projects"><span>Org settings</span>`,
 		`<details class="vk-popover vk-popover--end"><summary class="vk-top__user" title="Jaro">J</summary>`, `<span>Jaro</span>`, `href="/api/v1/openapi.yaml"><span>API reference</span>`, `href="/logout"><span>Sign out</span>`)
 	if strings.Contains(p.body, "Instance admin") || strings.Contains(p.body, `vk-tag">instance admin`) {
 		t.Error("an org admin is not an instance admin")
@@ -264,7 +263,7 @@ func TestTopBarMenusAndOrgShell(t *testing.T) {
 	if r := e.get("/o/homelab/admin/projects", false); r.code != 403 {
 		t.Fatalf("member on org settings: %d", r.code)
 	}
-	if r := e.get(projPath, false); strings.Contains(r.body, "New project") {
+	if r := e.get(projPath, false); strings.Contains(r.body, "+ Project") {
 		t.Error("members get no admin items")
 	}
 	if r := e.get("/logout", false); r.code != 303 || r.hdr.Get("Location") != "/login" {
@@ -1555,7 +1554,7 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 	}
 	// the switcher shows the empty org with its admin items, before homelab's
 	p := e.get(projPath, false)
-	p.has(t, `<div class="vk-menu__label"><span>empty</span><span class="vk-tag">admin</span></div></div>`, `href="/o/empty/admin/projects?add=1"><span>New project</span>`, `href="/o/empty/admin/projects"><span>Org settings</span>`)
+	p.has(t, `<div class="vk-menu__label"><span>empty</span><span class="vk-tag">admin</span><span class="vk-menu__acts"><a class="vk-menu__act" href="/o/empty/admin/projects?add=1">+ Project</a><a class="vk-menu__act" href="/o/empty/admin/projects">Settings</a></span></div></div>`)
 	if strings.Index(p.body, "<span>empty</span>") > strings.Index(p.body, "<span>homelab</span>") {
 		t.Error("orgs are listed by slug")
 	}
@@ -1589,8 +1588,18 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.cookie = rec.Result().Cookies()[0]
-	e.get("/projects", false).has(t, `href="/o/empty/admin/projects?add=1"`)
-	e.get(projPath, false).has(t, `<span>acme</span><span class="vk-tag">owner</span>`, `<span>empty</span><span class="vk-tag">owner</span>`, `<span>homelab</span><span class="vk-tag">owner</span>`, `href="/o/empty/admin/projects?add=1"><span>New project</span>`)
+	chooserPage := e.get("/projects", false)
+	chooserPage.has(t, `href="/o/empty/admin/projects?add=1"`)
+	if strings.Contains(chooserPage.body, `aria-current="page">Monitors`) {
+		t.Error("the chooser is no project's Monitors page")
+	}
+	// an org's audit log is that org's, for an instance admin too
+	log := e.get("/o/homelab/admin/audit", false)
+	if log.code != 200 || strings.Contains(log.body, "created org <code>empty</code>") {
+		t.Errorf("homelab's log shows another org's rows: %d", log.code)
+	}
+	e.get("/admin/audit", false).has(t, "created org <code>empty</code>")
+	e.get(projPath, false).has(t, `<span>acme</span><span class="vk-tag">owner</span>`, `<span>empty</span><span class="vk-tag">owner</span>`, `<span>homelab</span><span class="vk-tag">owner</span>`, `href="/o/empty/admin/projects?add=1">+ Project</a>`)
 }
 
 func TestMembersInvitesAndOwnerActions(t *testing.T) {

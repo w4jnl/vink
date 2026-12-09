@@ -71,7 +71,7 @@ func (h *Web) projects(c *reqCtx) error {
 	if len(list) == 0 && len(orgs) == 0 {
 		return h.noAccess(c)
 	}
-	data := projectsData{base: h.baseFor(c, "Projects", "")}
+	data := projectsData{base: h.baseFor(c, "Projects", "none")}
 	seen := map[string]bool{}
 	for _, p := range list {
 		seen[p.OrgSlug] = true

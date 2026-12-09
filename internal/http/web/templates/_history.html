@@ -10,7 +10,7 @@
 {{if .Pull}}<form id="check-form" hidden method="post" action="{{.Path}}/check"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.ReloadPath}}"></form>{{end}}
 </div>{{end}}
 
-{{define "history-stream"}}<div id="history-stream">
+{{define "history-stream"}}<div id="history-stream" class="vk-swap">
 <form class="vk-filterbar" method="get" action="{{.PagePath}}" hx-get="{{.PagePath}}" hx-target="#history-stream" hx-swap="outerHTML" hx-trigger="submit, change" hx-push-url="true"><div class="vk-chips">{{range .Chips}}{{chip .}}{{end}}</div>{{segmented (dict "Name" "period" "Label" "Period" "Options" (opts "24h" "24 h" "7d" "7 d" "30d" "30 d" "90d" "90 d") "Value" (list .Period) "Mono" true)}}{{if .Since}}<input type="hidden" name="since" value="{{.Since}}">{{end}}{{if .Until}}<input type="hidden" name="until" value="{{.Until}}">{{end}}</form>
 {{template "history-rows" .}}{{if .Empty}}<div class="vk-empty"><h3>{{.Empty}}</h3><p>Pings, checks and state changes land here as they happen.</p></div>{{end}}
 </div>{{end}}

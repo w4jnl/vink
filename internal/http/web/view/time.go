@@ -26,6 +26,24 @@ func Abs(t time.Time, loc *time.Location) string { return timefmt.Abs(t, loc) }
 // Clock renders the time of day in loc.
 func Clock(t time.Time, loc *time.Location) string { return timefmt.Clock(t, loc) }
 
+// ClockOn is Clock for a list without day headings: "15:04:05" today,
+// "Mon 15:04" in the six days before, "2 Jan" earlier or later.
+func ClockOn(t, now time.Time, loc *time.Location) string {
+	if loc == nil {
+		loc = time.UTC
+	}
+	day, today := t.In(loc), now.In(loc)
+	y, m, d := today.Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	switch {
+	case day.Before(midnight.AddDate(0, 0, -6)) || !day.Before(midnight.AddDate(0, 0, 1)):
+		return day.Format("2 Jan")
+	case day.Before(midnight):
+		return day.Format("Mon 15:04")
+	}
+	return day.Format("15:04:05")
+}
+
 // RunDuration renders a job duration.
 func RunDuration(ms int64) string { return timefmt.RunDuration(ms) }
 

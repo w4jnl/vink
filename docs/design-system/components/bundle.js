@@ -218,11 +218,12 @@
       '<details class="vk-popover vk-popover--end"' + (p.open === 'user' ? ' open' : '') + '><summary class="vk-top__user" title="' + esc(user) + '">' + esc(user.charAt(0).toUpperCase()) + '</summary>' + (p.userMenu || '') + '</details></header>';
   }
 
-  /* popover panel for the switcher and user menus. groups: [{ label, role, items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline */
+  /* popover panel for the switcher and user menus. groups: [{ label, role, actions: [{ label, href }], items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline. A group's actions sit at the right of its label row */
   function Menu(p) {
     p = p || {};
     return '<div class="vk-menu">' + (p.groups || []).map(function (g) {
-      return '<div class="vk-menu__group">' + (g.label ? '<div class="vk-menu__label"><span>' + esc(g.label) + '</span>' + (g.role ? Tag({ label: g.role }) : '') + '</div>' : '') +
+      return '<div class="vk-menu__group">' + (g.label ? '<div class="vk-menu__label"><span>' + esc(g.label) + '</span>' + (g.role ? Tag({ label: g.role }) : '') +
+        (g.actions && g.actions.length ? '<span class="vk-menu__acts">' + g.actions.map(function (a) { return '<a class="vk-menu__act" href="' + esc(a.href || '#') + '">' + esc(a.label) + '</a>'; }).join('') + '</span>' : '') + '</div>' : '') +
         (g.items || []).map(function (it) {
           return '<a class="vk-menu__item' + (it.quiet ? ' vk-menu__item--quiet' : '') + '" href="' + esc(it.href || '#') + '"' + (it.current ? ' aria-current="page"' : '') + '>' +
             '<span>' + esc(it.label) + '</span>' + (it.meta ? '<span class="vk-menu__meta">' + it.meta + '</span>' : '') + '</a>';

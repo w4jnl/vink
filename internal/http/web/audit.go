@@ -146,6 +146,11 @@ func (h *Web) auditView(c *reqCtx, o auditOpts) (*auditView, error) {
 	for _, org := range o.orgs {
 		orgSlugs[org.ID] = org.Slug
 	}
+	if !o.instance && len(o.orgs) == 1 {
+		// an org's page is that org's log for everyone, instance admins
+		// included: their scope alone would let every org's rows through
+		f.OrgID = o.orgs[0].ID
+	}
 	if q.org != "" {
 		for _, org := range o.orgs {
 			if org.Slug == q.org {
