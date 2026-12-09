@@ -340,6 +340,8 @@ func (h *Web) drawerData(c *reqCtx, m *domain.Monitor) (*drawerData, error) {
 	}
 	for _, o := range obs {
 		row := obsRowFor(o, loc, match)
+		// the drawer has no day headings, so a row from another day says which
+		row.Clock = view.ClockOn(o.At, c.now, loc)
 		if o.HasBody {
 			row.BodyHref = d.Path + "/obs/" + o.ID + "/body"
 			row.BodyLoad = row.BodyHref + "?partial=1"

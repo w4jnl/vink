@@ -90,3 +90,21 @@ func TestBarTitlesSayWhenAndHowLong(t *testing.T) {
 		})
 	}
 }
+
+func TestClockOnSaysTheDayWhenItIsNotToday(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{now.Add(-time.Hour), "11:00:00"},
+		{now.Add(-12*time.Hour - time.Second), "Tue 23:59"},
+		{now.AddDate(0, 0, -6), "Thu 12:00"},
+		{now.AddDate(0, 0, -7), "2 Dec"},
+		{now.AddDate(0, 0, 1), "10 Dec"},
+	} {
+		if got := ClockOn(tc.at, now, time.UTC); got != tc.want {
+			t.Errorf("ClockOn(%s) = %q, want %q", tc.at.Format(time.RFC3339), got, tc.want)
+		}
+	}
+}
