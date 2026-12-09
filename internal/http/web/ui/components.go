@@ -1068,6 +1068,56 @@ func PingURL(base, key, slug string) HTML {
 
 func f1(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
 
+// ChartPoint is one sample of a LatencyChart: X from 0 (the start of the
+// window) to 1 (now), Ms the response time.
+type ChartPoint struct {
+	X  float64
+	Ms float64
+}
+
+// LatencyChartProps: response time over a window as one line from zero.
+type LatencyChartProps struct {
+	Points []ChartPoint
+	Label  string   // for screen readers; "response time" when empty
+	Legend []string // three parts under the chart, or none
+}
+
+// LatencyChart renders the response-time line of a pull monitor.
+func LatencyChart(p LatencyChartProps) HTML {
+	const w, h = 960.0, 64.0
+	mx := 0.0
+	for _, q := range p.Points {
+		mx = max(mx, q.Ms)
+	}
+	xs := make([]string, len(p.Points))
+	xy := make([]string, len(p.Points))
+	for i, q := range p.Points {
+		rel := 0.0
+		if mx > 0 {
+			rel = q.Ms / mx
+		}
+		xs[i] = f1(q.X * w)
+		xy[i] = xs[i] + "," + f1(h-2-rel*(h-6))
+	}
+	label := p.Label
+	if label == "" {
+		label = "response time"
+	}
+	var b strings.Builder
+	b.WriteString(`<div><svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="` + esc(label) + `">`)
+	if n := len(xy); n > 0 {
+		line := strings.Join(xy, " ")
+		b.WriteString(`<polygon points="` + xs[0] + `,64 ` + line + ` ` + xs[n-1] + `,64" fill="currentColor" fill-opacity="0.1"/>`)
+		b.WriteString(`<polyline points="` + line + `" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`)
+	}
+	b.WriteString(`</svg>`)
+	if len(p.Legend) == 3 {
+		b.WriteString(`<div class="vk-uptime__legend"><span>` + esc(p.Legend[0]) + `</span><span>` + esc(p.Legend[1]) + `</span><span>` + esc(p.Legend[2]) + `</span></div>`)
+	}
+	b.WriteString(`</div>`)
+	return HTML(b.String())
+}
+
 // Sparkline renders a 96x20 latency trend with the last point marked.
 func Sparkline(points []float64, state string) HTML {
 	const w, h = 96.0, 20.0

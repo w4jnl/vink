@@ -181,6 +181,15 @@ func render(t *testing.T, c goldenCase) string {
 		return string(Usage(int(v), int(m), str("label")))
 	case "PingUrl":
 		return string(PingURL(str("base"), str("key"), str("slug")))
+	case "LatencyChart":
+		lp := LatencyChartProps{Label: str("label"), Legend: strs("legend")}
+		if raw, ok := p["points"].([]any); ok {
+			for _, r := range raw {
+				pair := r.([]any)
+				lp.Points = append(lp.Points, ChartPoint{X: pair[0].(float64), Ms: pair[1].(float64)})
+			}
+		}
+		return string(LatencyChart(lp))
 	case "Sparkline":
 		return string(Sparkline(floats("points"), str("state")))
 	case "MonitorRow":

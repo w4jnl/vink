@@ -43,3 +43,8 @@ DELETE FROM observations WHERE at < ?;
 -- name: CountObservationsAt :one
 -- tenancy: root (agent results dedupe by monitor, attempt time and source)
 SELECT COUNT(*) FROM observations WHERE monitor_id = ? AND at = ? AND source = ?;
+
+-- name: ListMonitorLatenciesSince :many
+SELECT at, latency_ms FROM observations
+WHERE project_id = ? AND monitor_id = ? AND at >= ? AND latency_ms IS NOT NULL
+ORDER BY at;

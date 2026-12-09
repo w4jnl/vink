@@ -151,7 +151,7 @@ type historyHead struct {
 	Tags                                          []string
 	Pull, Paused                                  bool
 	Summary                                       string
-	HourBar, DayBar                               ui.HTML
+	HourBar, Chart, DayBar                        ui.HTML
 	Notice                                        bool
 }
 
@@ -237,6 +237,9 @@ func (h *Web) historyHead(c *reqCtx, m *domain.Monitor, q historyQuery, newest s
 	days := view.DayBar(c.now, m.CreatedAt, m.State, events)
 	d.DayBar = ui.UptimeBar(ui.UptimeBarProps{Cells: days.Cells, Titles: days.Titles, Compact: true, Track: true, Label: "last 90 days",
 		Legend: []string{"90 days ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 90*24*time.Hour), ""), "today"}})
+	if d.Chart, err = h.latencyChart(c, m); err != nil {
+		return d, err
+	}
 	v := q.values()
 	d.ReloadPath = d.HistoryPath + "?" + v.Encode()
 	if check {

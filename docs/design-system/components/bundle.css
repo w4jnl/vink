@@ -78,6 +78,7 @@ a.vk-btn { text-decoration: none; box-sizing: border-box; }
 
 /* Sparkline */
 .vk-spark { display: block; width: 96px; height: 20px; color: var(--accent); }
+.vk-chart { display: block; width: 100%; height: 64px; border-bottom: 1px solid var(--line); color: var(--accent); }
 .vk-spark--late { color: var(--late); } .vk-spark--down { color: var(--down); }
 
 /* MonitorRow */

@@ -195,6 +195,47 @@ func sparkPoints(samples []service.LatencyPoint, now time.Time) []float64 {
 	return out
 }
 
+// latencyChart is the 24-hour response-time chart of a pull monitor, or
+// nothing while it has no samples. The day is cut into 240 slices of six
+// minutes and each keeps its slowest sample, so a spike stays visible.
+func (h *Web) latencyChart(c *reqCtx, m *domain.Monitor) (ui.HTML, error) {
+	if m.Pull == nil {
+		return "", nil
+	}
+	const slices = 240
+	window := 24 * time.Hour
+	start := c.now.Add(-window)
+	samples, err := h.svc.MonitorLatenciesSince(c.r.Context(), c.scope, m, start)
+	if err != nil {
+		return "", err
+	}
+	var peak [slices]int64
+	var seen [slices]bool
+	all := make([]int64, 0, len(samples))
+	for _, p := range samples {
+		if p.At.Before(start) || p.At.After(c.now) {
+			continue
+		}
+		i := min(int(p.At.Sub(start)*slices/window), slices-1)
+		peak[i], seen[i] = max(peak[i], p.Ms), true
+		all = append(all, p.Ms)
+	}
+	if len(all) == 0 {
+		return "", nil
+	}
+	var points []ui.ChartPoint
+	for i := range peak {
+		if seen[i] {
+			points = append(points, ui.ChartPoint{X: (float64(i) + 0.5) / slices, Ms: float64(peak[i])})
+		}
+	}
+	sorted := append([]int64(nil), all...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	median, slowest := sorted[len(sorted)/2], sorted[len(sorted)-1]
+	summary := "median " + view.RunDuration(median) + " · max " + view.RunDuration(slowest)
+	return ui.LatencyChart(ui.LatencyChartProps{Points: points, Label: "response time, last 24 hours: " + summary, Legend: []string{"24 h ago", summary, "now"}}), nil
+}
+
 // row builds the list row for a monitor.
 func (h *Web) row(c *reqCtx, m *domain.Monitor, current bool, points []float64) ui.MonitorRowProps {
 	loc := h.location(c, m)
@@ -291,7 +332,7 @@ type drawerData struct {
 	Summary                 string
 	Pull                    bool
 	Target                  string
-	Bar                     ui.HTML
+	Bar, Chart              ui.HTML
 	Observations            []obsRow
 	Events                  []eventRow
 	YAML                    string
@@ -330,6 +371,9 @@ func (h *Web) drawerData(c *reqCtx, m *domain.Monitor) (*drawerData, error) {
 	hours := view.HourBar(c.now, m.CreatedAt, m.State, events)
 	d.Bar = ui.UptimeBar(ui.UptimeBarProps{Cells: hours.Cells, Titles: hours.Titles, Compact: true, Label: "last 24 hours",
 		Legend: []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}})
+	if d.Chart, err = h.latencyChart(c, m); err != nil {
+		return nil, err
+	}
 	obs, err := h.svc.ListObservations(ctx, c.scope, m.Slug, service.HistoryPage{Limit: 20})
 	if err != nil {
 		return nil, err

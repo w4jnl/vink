@@ -630,6 +630,9 @@ func TestPullMonitorDrawer(t *testing.T) {
 	if strings.Contains(p.body, "Ping URL") {
 		t.Error("a pull monitor has no ping URL")
 	}
+	if strings.Contains(p.body, "vk-chart") {
+		t.Error("no response-time chart before the first sample")
+	}
 	checked := e.post(projPath+"/m/web/check", nil, true)
 	if checked.code != 200 {
 		t.Fatalf("check now: %d %s", checked.code, checked.body)
@@ -637,6 +640,10 @@ func TestPullMonitorDrawer(t *testing.T) {
 	checked.has(t, "vk-state--up", "200 OK", " ms<", "new → up · first ok")
 	list := e.get(projPath, false)
 	list.has(t, `class="vk-spark`, `class="vk-row"`, " ms<")
+	// the drawer and the history head chart the day's response times
+	chart := `<svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="response time, last 24 hours: median `
+	e.get(projPath+"/m/web", false).has(t, `<h2>Response time</h2><div>`+chart, `<span>24 h ago</span><span>median `)
+	e.get(projPath+"/m/web/history", false).has(t, chart)
 }
 
 func TestPullMonitorForms(t *testing.T) {

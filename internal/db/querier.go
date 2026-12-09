@@ -220,6 +220,7 @@ type Querier interface {
 	ListMaintenance(ctx context.Context, projectID string) ([]Maintenance, error)
 	ListMembershipsForOrg(ctx context.Context, orgID string) ([]ListMembershipsForOrgRow, error)
 	ListMembershipsForUser(ctx context.Context, userID string) ([]ListMembershipsForUserRow, error)
+	ListMonitorLatenciesSince(ctx context.Context, arg ListMonitorLatenciesSinceParams) ([]ListMonitorLatenciesSinceRow, error)
 	ListMonitors(ctx context.Context, projectID string) ([]Monitor, error)
 	// tenancy: root (metrics endpoint, instance-wide)
 	ListMonitorsForMetrics(ctx context.Context) ([]ListMonitorsForMetricsRow, error)

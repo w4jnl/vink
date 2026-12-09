@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"MonitorRow"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
+/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"LatencyChart"},{"name":"MonitorRow"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
 /* vink components as canonical HTML. Each function returns the markup a Go html/template
    partial must produce; no framework. Helpers wire the two behaviours the UI has beyond htmx:
    copy-to-clipboard and the two-step destructive confirm. */
@@ -166,6 +166,19 @@
     return '<svg class="vk-spark' + (p.state && p.state !== 'up' ? ' vk-spark--' + st(p.state) : '') + '" viewBox="0 0 96 20" preserveAspectRatio="none" aria-hidden="true">' +
       '<polyline points="' + xy.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
       '<circle cx="' + xy[n - 1].split(',')[0] + '" cy="' + xy[n - 1].split(',')[1] + '" r="2" fill="currentColor"/></svg>';
+  }
+
+  /* response time over a window: a line from zero over the full width, with the uptime bar's legend row under it.
+     points: [[x, ms]] with x from 0 (the start of the window) to 1 (now), oldest first; legend: three parts */
+  function LatencyChart(p) {
+    p = p || {}; var pts = p.points || [], w = 960, h = 64, max = 0;
+    pts.forEach(function (q) { if (q[1] > max) max = q[1]; });
+    var xy = pts.map(function (q) { return (q[0] * w).toFixed(1) + ',' + (h - 2 - (max ? q[1] / max : 0) * (h - 6)).toFixed(1); });
+    var legend = p.legend ? '<div class="vk-uptime__legend"><span>' + esc(p.legend[0]) + '</span><span>' + esc(p.legend[1]) + '</span><span>' + esc(p.legend[2]) + '</span></div>' : '';
+    return '<div><svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="' + esc(p.label || 'response time') + '">' +
+      (xy.length ? '<polygon points="' + xy[0].split(',')[0] + ',64 ' + xy.join(' ') + ' ' + xy[xy.length - 1].split(',')[0] + ',64" fill="currentColor" fill-opacity="0.1"/>' +
+        '<polyline points="' + xy.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' : '') +
+      '</svg>' + legend + '</div>';
   }
 
   function MonitorRow(p) {
@@ -375,7 +388,7 @@
   var w = window; w.Vink = w.Vink || {};
   var api = { Mark: Mark, StateBadge: StateBadge, Button: Button, Chip: Chip, Tag: Tag, KindIcon: KindIcon, Field: Field, PingUrl: PingUrl, Sparkline: Sparkline,
     MonitorRow: MonitorRow, UptimeBar: UptimeBar, StatusBanner: StatusBanner, EmptyState: EmptyState,
-    TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
+    LatencyChart: LatencyChart, TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
     Disclosure: Disclosure, Notice: Notice, Code: Code, Panel: Panel, IncidentRow: IncidentRow, SettingsRow: SettingsRow,
     Menu: Menu, StateCounts: StateCounts, Avatar: Avatar, InlineSelect: InlineSelect, Usage: Usage,
     AuditRow: AuditRow, ObsRow: ObsRow, Diff: Diff, Qr: Qr, RecoveryCodes: RecoveryCodes, Divider: Divider, wire: wire, esc: esc };

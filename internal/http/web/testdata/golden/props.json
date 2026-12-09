@@ -215,6 +215,47 @@
   }
  },
  {
+  "name": "latencychart",
+  "component": "LatencyChart",
+  "props": {
+   "points": [
+    [
+     0,
+     80
+    ],
+    [
+     0.25,
+     82
+    ],
+    [
+     0.5,
+     400
+    ],
+    [
+     0.75,
+     1200
+    ],
+    [
+     1,
+     90
+    ]
+   ],
+   "label": "response time, last 24 hours",
+   "legend": [
+    "24 h ago",
+    "median 90 ms · max 1.2 s",
+    "now"
+   ]
+  }
+ },
+ {
+  "name": "latencychart-empty",
+  "component": "LatencyChart",
+  "props": {
+   "points": []
+  }
+ },
+ {
   "name": "sparkline-one",
   "component": "Sparkline",
   "props": {
