@@ -151,6 +151,12 @@ func render(t *testing.T, c goldenCase) string {
 		for _, raw := range p["groups"].([]any) {
 			gm := raw.(map[string]any)
 			g := MenuGroup{Label: stringOf(gm["label"]), Role: stringOf(gm["role"])}
+			if acts, ok := gm["actions"].([]any); ok {
+				for _, ar := range acts {
+					am := ar.(map[string]any)
+					g.Actions = append(g.Actions, MenuAction{Label: stringOf(am["label"]), Href: stringOf(am["href"])})
+				}
+			}
 			if items, ok := gm["items"].([]any); ok {
 				for _, ir := range items {
 					im := ir.(map[string]any)
