@@ -1,0 +1,13 @@
+<!-- @dsCard group="Status" height=130 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>vink</title></head>
+<body>
+<div id="root" class="vk-stack"></div>
+<script>
+  var V = window.Vink, pts = [];
+  for (var i = 0; i < 120; i++) pts.push([i / 119, 80 + Math.round(12 * Math.sin(i / 3)) + (i === 97 ? 900 : i === 98 ? 400 : 0)]);
+  document.getElementById('root').innerHTML = V.LatencyChart({ points: pts, label: 'response time, last 24 hours', legend: ['24 h ago', 'median 81 ms · max 980 ms', 'now'] });
+</script>
+</body>
+</html>

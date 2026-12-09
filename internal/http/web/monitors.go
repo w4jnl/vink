@@ -2,9 +2,11 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +31,12 @@ type monitorsData struct {
 	ListPath  string
 	NewPath   string
 	Drawer    *drawerData
+	// Select mode (?select=1): rows are picked, not opened, and the bulk
+	// bar acts on them. CanSelect offers the way in.
+	Select, CanSelect    bool
+	SelectPath, BulkPath string
+	DonePath             string
+	Note                 *noteData
 }
 
 func (h *Web) pingBase() string {
@@ -104,8 +112,29 @@ func (h *Web) listData(c *reqCtx) (monitorsData, error) {
 	if err != nil {
 		return monitorsData{}, err
 	}
+	d.CanSelect = c.scope.CanEdit() && len(all) > 0
+	d.Select = d.CanSelect && q.Get("select") == "1"
 	for _, m := range shown {
-		d.Rows = append(d.Rows, h.row(c, m, m.Slug == current, sparkPoints(latencies[m.ID], c.now)))
+		row := h.row(c, m, m.Slug == current, sparkPoints(latencies[m.ID], c.now))
+		row.Pick = d.Select
+		d.Rows = append(d.Rows, row)
+	}
+	// the way into select mode and out of it keep the filters
+	keep := url.Values{}
+	for _, k := range []string{"q", "state", "tag"} {
+		if v := q.Get(k); v != "" {
+			keep.Set(k, v)
+		}
+	}
+	d.DonePath = c.projectPath()
+	if len(keep) > 0 {
+		d.DonePath += "?" + keep.Encode()
+	}
+	keep.Set("select", "1")
+	d.SelectPath = c.projectPath() + "?" + keep.Encode()
+	d.BulkPath = c.projectPath() + "/bulk?" + keep.Encode()
+	if d.Select {
+		d.Note = bulkNote(q)
 	}
 	params := q
 	params.Set("partial", "list")
@@ -195,6 +224,47 @@ func sparkPoints(samples []service.LatencyPoint, now time.Time) []float64 {
 	return out
 }
 
+// latencyChart is the 24-hour response-time chart of a pull monitor, or
+// nothing while it has no samples. The day is cut into 240 slices of six
+// minutes and each keeps its slowest sample, so a spike stays visible.
+func (h *Web) latencyChart(c *reqCtx, m *domain.Monitor) (ui.HTML, error) {
+	if m.Pull == nil {
+		return "", nil
+	}
+	const slices = 240
+	window := 24 * time.Hour
+	start := c.now.Add(-window)
+	samples, err := h.svc.MonitorLatenciesSince(c.r.Context(), c.scope, m, start)
+	if err != nil {
+		return "", err
+	}
+	var peak [slices]int64
+	var seen [slices]bool
+	all := make([]int64, 0, len(samples))
+	for _, p := range samples {
+		if p.At.Before(start) || p.At.After(c.now) {
+			continue
+		}
+		i := min(int(p.At.Sub(start)*slices/window), slices-1)
+		peak[i], seen[i] = max(peak[i], p.Ms), true
+		all = append(all, p.Ms)
+	}
+	if len(all) == 0 {
+		return "", nil
+	}
+	var points []ui.ChartPoint
+	for i := range peak {
+		if seen[i] {
+			points = append(points, ui.ChartPoint{X: (float64(i) + 0.5) / slices, Ms: float64(peak[i])})
+		}
+	}
+	sorted := append([]int64(nil), all...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	median, slowest := sorted[len(sorted)/2], sorted[len(sorted)-1]
+	summary := "median " + view.RunDuration(median) + " · max " + view.RunDuration(slowest)
+	return ui.LatencyChart(ui.LatencyChartProps{Points: points, Label: "response time, last 24 hours: " + summary, Legend: []string{"24 h ago", summary, "now"}}), nil
+}
+
 // row builds the list row for a monitor.
 func (h *Web) row(c *reqCtx, m *domain.Monitor, current bool, points []float64) ui.MonitorRowProps {
 	loc := h.location(c, m)
@@ -279,6 +349,121 @@ func (h *Web) monitors(c *reqCtx) error {
 	return h.render(c, http.StatusOK, "monitors", "layout", d)
 }
 
+// bulkNote says what the last bulk action did, from the query the action
+// redirected with: did and n, or err.
+func bulkNote(q url.Values) *noteData {
+	switch q.Get("err") {
+	case "none":
+		return &noteData{Tone: "error", Text: "Tick at least one monitor first."}
+	case "tag":
+		return &noteData{Tone: "error", Text: "A tag is lowercase letters, digits, dot, dash or underscore, up to 32 characters."}
+	case "failed":
+		return &noteData{Tone: "error", Text: "Not every monitor could be changed. The list shows where things stand."}
+	}
+	n, _ := strconv.Atoi(q.Get("n"))
+	what := strconv.Itoa(n) + " " + plural2(n, "monitor", "monitors")
+	tag := q.Get("t")
+	switch q.Get("did") {
+	case "pause":
+		return &noteData{Tone: "ok", Text: "Paused " + what + "."}
+	case "resume":
+		return &noteData{Tone: "ok", Text: "Resumed " + what + "."}
+	case "tag-add":
+		return &noteData{Tone: "ok", Text: "Added the tag " + tag + " to " + what + "."}
+	case "tag-remove":
+		return &noteData{Tone: "ok", Text: "Removed the tag " + tag + " from " + what + "."}
+	}
+	return nil
+}
+
+// bulkMonitors applies one action to the ticked monitors of select mode
+// and comes back to it with the result in the query. Each monitor goes
+// through the same service call as its own button, so roles, the audit
+// log and the state machine see nothing new.
+func (h *Web) bulkMonitors(c *reqCtx) error {
+	ctx := c.r.Context()
+	if err := c.r.ParseForm(); err != nil {
+		return err
+	}
+	back := url.Values{"select": {"1"}}
+	for _, k := range []string{"q", "state", "tag"} {
+		if v := c.r.URL.Query().Get(k); v != "" {
+			back.Set(k, v)
+		}
+	}
+	done := func(k, v string) error {
+		back.Set(k, v)
+		http.Redirect(c.w, c.r, c.projectPath()+"?"+back.Encode(), http.StatusSeeOther)
+		return nil
+	}
+	slugs := c.r.PostForm["slug"]
+	action, tag := c.r.PostFormValue("action"), strings.TrimSpace(c.r.PostFormValue("tag"))
+	tagging := action == "tag-add" || action == "tag-remove"
+	switch {
+	case !tagging && action != "pause" && action != "resume":
+		return domain.NotFound("action")
+	case len(slugs) == 0:
+		return done("err", "none")
+	case tagging && !domain.ValidTag(tag):
+		return done("err", "tag")
+	}
+	n := 0
+	for _, slug := range slugs {
+		changed, err := h.bulkOne(ctx, c.scope, slug, action, tag)
+		switch {
+		case errors.Is(err, domain.ErrForbidden):
+			return err
+		case err != nil:
+			return done("err", "failed")
+		case changed:
+			n++
+		}
+	}
+	back.Set("n", strconv.Itoa(n))
+	if tagging {
+		back.Set("t", tag)
+	}
+	return done("did", action)
+}
+
+// bulkOne applies the action to one monitor and says whether it changed
+// anything: pausing a paused monitor or adding a tag it has does not.
+func (h *Web) bulkOne(ctx context.Context, sc domain.Scope, slug, action, tag string) (bool, error) {
+	m, err := h.svc.MonitorBySlug(ctx, sc, slug)
+	if err != nil {
+		return false, err
+	}
+	switch action {
+	case "pause":
+		if m.Paused {
+			return false, nil
+		}
+		_, err = h.svc.PauseMonitor(ctx, sc, slug)
+	case "resume":
+		if !m.Paused {
+			return false, nil
+		}
+		_, err = h.svc.ResumeMonitor(ctx, sc, slug)
+	default:
+		has := m.HasAllTags([]string{tag})
+		if has == (action == "tag-add") {
+			return false, nil
+		}
+		upd := *m
+		upd.Tags = nil
+		for _, t := range m.Tags {
+			if t != tag {
+				upd.Tags = append(upd.Tags, t)
+			}
+		}
+		if action == "tag-add" {
+			upd.Tags = append(upd.Tags, tag)
+		}
+		_, err = h.svc.UpdateMonitor(ctx, sc, slug, &upd)
+	}
+	return err == nil, err
+}
+
 // --- drawer ---------------------------------------------------------------
 
 type drawerData struct {
@@ -291,7 +476,7 @@ type drawerData struct {
 	Summary                 string
 	Pull                    bool
 	Target                  string
-	Bar                     ui.HTML
+	Bar, Chart              ui.HTML
 	Observations            []obsRow
 	Events                  []eventRow
 	YAML                    string
@@ -330,6 +515,9 @@ func (h *Web) drawerData(c *reqCtx, m *domain.Monitor) (*drawerData, error) {
 	hours := view.HourBar(c.now, m.CreatedAt, m.State, events)
 	d.Bar = ui.UptimeBar(ui.UptimeBarProps{Cells: hours.Cells, Titles: hours.Titles, Compact: true, Label: "last 24 hours",
 		Legend: []string{"24 h ago", upLabel(view.UpPercent(c.now, m.CreatedAt, m.State, events, 24*time.Hour), ""), "now"}})
+	if d.Chart, err = h.latencyChart(c, m); err != nil {
+		return nil, err
+	}
 	obs, err := h.svc.ListObservations(ctx, c.scope, m.Slug, service.HistoryPage{Limit: 20})
 	if err != nil {
 		return nil, err

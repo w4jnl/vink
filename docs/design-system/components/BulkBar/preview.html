@@ -1,0 +1,15 @@
+<!-- @dsCard group="Lists" height=200 width=1120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>vink</title></head>
+<body>
+<form id="root" class="vk-stack"></form>
+<script>
+  var V = window.Vink;
+  document.getElementById('root').innerHTML = V.BulkBar() + '<div class="vk-list">' +
+    V.MonitorRow({ pick: true, state: 'up', name: 'Nightly backup', slug: 'nightly-backup', kind: 'heartbeat', last: '3 h ago · 4m12s', next: 'due in 21 h', tags: ['backup', 'prod'] }) +
+    V.MonitorRow({ pick: true, state: 'down', name: 'Public API', slug: 'api-health', kind: 'http', last: '2 min ago · 503', points: [80, 82, 79, 400, 900], tags: ['api', 'prod'] }) + '</div>';
+  V.wire(document);
+</script>
+</body>
+</html>

@@ -630,6 +630,9 @@ func TestPullMonitorDrawer(t *testing.T) {
 	if strings.Contains(p.body, "Ping URL") {
 		t.Error("a pull monitor has no ping URL")
 	}
+	if strings.Contains(p.body, "vk-chart") {
+		t.Error("no response-time chart before the first sample")
+	}
 	checked := e.post(projPath+"/m/web/check", nil, true)
 	if checked.code != 200 {
 		t.Fatalf("check now: %d %s", checked.code, checked.body)
@@ -637,6 +640,10 @@ func TestPullMonitorDrawer(t *testing.T) {
 	checked.has(t, "vk-state--up", "200 OK", " ms<", "new → up · first ok")
 	list := e.get(projPath, false)
 	list.has(t, `class="vk-spark`, `class="vk-row"`, " ms<")
+	// the drawer and the history head chart the day's response times
+	chart := `<svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="response time, last 24 hours: median `
+	e.get(projPath+"/m/web", false).has(t, `<h2>Response time</h2><div>`+chart, `<span>24 h ago</span><span>median `)
+	e.get(projPath+"/m/web/history", false).has(t, chart)
 }
 
 func TestPullMonitorForms(t *testing.T) {
@@ -761,6 +768,32 @@ func TestIncidentsPage(t *testing.T) {
 	}
 	p = e.get(projPath+"/incidents?period=7d&tag=other", false)
 	p.has(t, "No resolved incidents", `name="period" value="7d" checked`)
+
+	// a note: offered on the resolved row, written in a form that stops the polling, shown with Edit
+	id := incs[0].ID
+	p = e.get(projPath+"/incidents", false)
+	p.has(t, `<span>resolved 15:00</span><a class="vk-link" href="/o/homelab/p/prod/incidents?note=`+id+`&amp;period=30d">add note</a>`, `hx-trigger="every 15s`)
+	form := e.get(projPath+"/incidents?note="+id+"&period=30d", false)
+	form.has(t, `<form class="vk-irow__note vk-irow__note--form" method="post" action="/o/homelab/p/prod/incidents/`+id+`/note"><input type="hidden" name="_csrf"`, `name="next" value="/o/homelab/p/prod/incidents?period=30d"`, `maxlength="280"`, "Shown on status pages that list incidents.")
+	if strings.Contains(form.body, `hx-trigger="every 15s`) {
+		t.Error("the page polls while a note form is open")
+	}
+	saved := e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {"  Disk was full;\n grew the <volume>  "}, "next": {projPath + "/incidents?period=30d"}}, false)
+	if saved.code != 303 || saved.hdr.Get("Location") != projPath+"/incidents?period=30d" {
+		t.Fatalf("save note: %d %s", saved.code, saved.hdr.Get("Location"))
+	}
+	e.get(projPath+"/incidents", false).has(t, `<div class="vk-irow__note"><span>Disk was full; grew the &lt;volume&gt;</span><a class="vk-link" href="/o/homelab/p/prod/incidents?note=`+id+`&amp;period=30d">Edit note</a></div>`)
+	if r := e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {strings.Repeat("x", 281)}}, false); r.code != 422 {
+		t.Errorf("long note: %d", r.code)
+	}
+	if r := e.post("/o/acme/p/prod/incidents/"+id+"/note", url.Values{"note": {"x"}}, false); r.code != 404 {
+		t.Errorf("another org's incident: %d", r.code)
+	}
+	// an empty note clears it
+	_ = e.post(projPath+"/incidents/"+id+"/note", url.Values{"note": {""}}, false)
+	if cleared := e.get(projPath+"/incidents", false); strings.Contains(cleared.body, "vk-irow__note") {
+		t.Error("an empty note leaves a note line")
+	}
 }
 
 func TestSettingsTabs(t *testing.T) {
@@ -981,6 +1014,14 @@ func TestPublicStatusPage(t *testing.T) {
 		t.Fatalf("status page: %d %s", p.code, p.body)
 	}
 	p.has(t, "<h1>Homelab status</h1>", "vk-banner--down", "1 service down", "since 14:00", "<h2>prod</h2>", "<h2>backup</h2>", "Api", "Nightly", "vk-uptime", `aria-label="no data"`, "Open incidents", "powered by", `http-equiv="refresh"`, "updated 14:00:00 CEST")
+	if strings.Contains(p.body, "vk-status__note") {
+		t.Error("no note, no note line")
+	}
+	open, _ := e.svc.ListIncidents(ctx, e.scope, true, 0, time.Time{})
+	if _, err := e.svc.SetIncidentNote(ctx, e.scope, open[0].ID, "Failover in progress"); err != nil {
+		t.Fatal(err)
+	}
+	e.do("GET", "/s/homelab", nil, false, false).has(t, `<p class="vk-status__note">Failover in progress</p>`)
 	if strings.Contains(p.body, "no data up") {
 		t.Error("a monitor without data is labelled 'no data', not 'no data up'")
 	}
@@ -1555,13 +1596,19 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 	// the switcher shows the empty org with its admin items, before homelab's
 	p := e.get(projPath, false)
 	p.has(t, `<div class="vk-menu__label"><span>empty</span><span class="vk-tag">admin</span><span class="vk-menu__acts"><a class="vk-menu__act" href="/o/empty/admin/projects?add=1">+ Project</a><a class="vk-menu__act" href="/o/empty/admin/projects">Settings</a></span></div></div>`)
+	if strings.Contains(p.body, "vk-menu__filter") {
+		t.Error("a short switcher has no filter field")
+	}
 	if strings.Index(p.body, "<span>empty</span>") > strings.Index(p.body, "<span>homelab</span>") {
 		t.Error("orgs are listed by slug")
 	}
 	// the chooser offers to add the first project
 	chooser := e.get("/projects", false)
-	chooser.has(t, `<div class="vk-srow vk-srow--muted"><div class="vk-srow__main"><span class="vk-srow__title"><a class="vk-srow__link" href="/o/empty/admin/projects?add=1">Add the first project</a></span><span class="vk-srow__sub" title="empty">empty</span></div><span class="vk-srow__cell vk-srow__cell--m">no projects yet</span>`,
-		`<span class="vk-srow__title"><a class="vk-srow__link" href="/o/homelab/p/prod">Production</a></span><span class="vk-srow__sub" title="homelab / prod">homelab / prod</span></div><span class="vk-srow__cell vk-srow__cell--s">admin</span>`)
+	chooser.has(t, `<h2 class="vk-listhead">empty <span>admin</span></h2>`, `<a class="vk-srow__link" href="/o/empty/admin/projects?add=1">Add the first project</a>`,
+		`<h2 class="vk-listhead">homelab <span>admin</span></h2>`,
+		`<span class="vk-srow__title"><a class="vk-srow__link" href="/o/homelab/p/prod">Production</a></span><span class="vk-srow__sub" title="homelab / prod">homelab / prod</span></div><span class="vk-srow__cell vk-srow__cell--l"><span class="vk-counts"><span class="vk-counts__none">no monitors</span></span></span><span class="vk-srow__cell vk-srow__cell--m"></span>`)
+	e.monitor("job", "prod")
+	e.get("/projects", false).has(t, `<span class="vk-main__actions"><span class="vk-counts">`, `1 monitor</span>`)
 
 	// a viewer whose only org has no projects lands on the chooser, not the no-access page
 	v, _ := e.svc.CreateLocalUser(ctx, admin, "v", "v@example.com", "V", "correct horse", false)
@@ -1575,7 +1622,7 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 		t.Fatalf("viewer home: %d %s", r.code, r.hdr.Get("Location"))
 	}
 	r := e.get("/projects", false)
-	r.has(t, `<span class="vk-srow__title">empty</span><span class="vk-srow__sub vk-srow__sub--prose" title="No projects yet. Ask an org admin to add one.">No projects yet. Ask an org admin to add one.</span>`)
+	r.has(t, `<h2 class="vk-listhead">empty <span>viewer</span></h2>`, `<span class="vk-srow__title">No projects yet</span><span class="vk-srow__sub vk-srow__sub--prose" title="Ask an org admin to add one.">Ask an org admin to add one.</span>`)
 	if strings.Contains(r.body, "New project") || strings.Contains(r.body, "Add the first project") {
 		t.Error("a viewer gets no add links")
 	}
@@ -1600,6 +1647,13 @@ func TestSwitcherListsOrgsWithoutProjects(t *testing.T) {
 	}
 	e.get("/admin/audit", false).has(t, "created org <code>empty</code>")
 	e.get(projPath, false).has(t, `<span>acme</span><span class="vk-tag">owner</span>`, `<span>empty</span><span class="vk-tag">owner</span>`, `<span>homelab</span><span class="vk-tag">owner</span>`, `href="/o/empty/admin/projects?add=1">+ Project</a>`)
+	// from eight projects up the switcher starts with its filter field
+	for i := 0; i < switcherFilterFrom; i++ {
+		if _, err := e.svc.CreateProject(ctx, admin, empty.ID, "p"+string(rune('a'+i)), "P", "UTC"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.get(projPath, false).has(t, `<div class="vk-menu"><input class="vk-input vk-menu__filter" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off"><div class="vk-menu__group">`)
 }
 
 func TestMembersInvitesAndOwnerActions(t *testing.T) {
@@ -2598,4 +2652,71 @@ func TestDeployedUnderAPath(t *testing.T) {
 	// the ping URL and the alert links come from base_url and carry the path
 	drawer := e.get("/vink/o/homelab/p/prod/m/nightly", true)
 	drawer.has(t, "http://vink.test/vink/ping/"+e.project.PingKey+"/<b>nightly</b>")
+}
+
+func TestSelectModeAndBulkActions(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job-a", "prod")
+	e.monitor("job-b")
+	// the plain list offers Select; select mode picks rows and does not poll
+	e.get(projPath, false).has(t, `<a class="vk-btn" href="/o/homelab/p/prod?select=1">Select</a>`, `hx-trigger="every 15s`)
+	sel := e.get(projPath+"?select=1&tag=prod", false)
+	sel.has(t, `<form class="vk-swap" method="post" action="/o/homelab/p/prod/bulk?select=1&amp;tag=prod">`, `<div class="vk-bulk">`, `<a class="vk-btn" href="/o/homelab/p/prod?tag=prod">Done</a>`,
+		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
+	if strings.Contains(sel.body, `hx-trigger="every 15s`) || strings.Contains(sel.body, `value="job-b"`) || strings.Contains(sel.body, "Create monitor") {
+		t.Error("select mode polls, ignores the filter or offers Create")
+	}
+	bulk := func(form url.Values) string {
+		t.Helper()
+		r := e.post(projPath+"/bulk?select=1", form, false)
+		if r.code != 303 {
+			t.Fatalf("bulk %v: %d %s", form, r.code, r.body)
+		}
+		return r.hdr.Get("Location")
+	}
+	// nothing ticked and a bad tag change nothing
+	if loc := bulk(url.Values{"action": {"pause"}}); loc != "/o/homelab/p/prod?err=none&select=1" {
+		t.Errorf("nothing ticked: %s", loc)
+	}
+	e.get(projPath+"?err=none&select=1", false).has(t, "Tick at least one monitor first.")
+	if loc := bulk(url.Values{"action": {"tag-add"}, "tag": {"Not OK"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?err=tag&select=1" {
+		t.Errorf("bad tag: %s", loc)
+	}
+	// pause both, then one again: only changes count
+	if loc := bulk(url.Values{"action": {"pause"}, "slug": {"job-a", "job-b"}}); loc != "/o/homelab/p/prod?did=pause&n=2&select=1" {
+		t.Errorf("pause: %s", loc)
+	}
+	e.get(projPath+"?did=pause&n=2&select=1", false).has(t, "Paused 2 monitors.")
+	if loc := bulk(url.Values{"action": {"pause"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=pause&n=0&select=1" {
+		t.Errorf("pause again: %s", loc)
+	}
+	if loc := bulk(url.Values{"action": {"resume"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=resume&n=1&select=1" {
+		t.Errorf("resume: %s", loc)
+	}
+	ctx := context.Background()
+	a, _ := e.svc.MonitorBySlug(ctx, e.scope, "job-a")
+	b, _ := e.svc.MonitorBySlug(ctx, e.scope, "job-b")
+	if a.Paused || !b.Paused {
+		t.Errorf("paused: job-a %v, job-b %v", a.Paused, b.Paused)
+	}
+	// tags: add to both (job-a has it), remove from one
+	if loc := bulk(url.Values{"action": {"tag-add"}, "tag": {"prod"}, "slug": {"job-a", "job-b"}}); loc != "/o/homelab/p/prod?did=tag-add&n=1&select=1&t=prod" {
+		t.Errorf("tag add: %s", loc)
+	}
+	e.get(projPath+"?did=tag-add&n=1&select=1&t=prod", false).has(t, "Added the tag prod to 1 monitor.")
+	if loc := bulk(url.Values{"action": {"tag-remove"}, "tag": {"prod"}, "slug": {"job-a"}}); loc != "/o/homelab/p/prod?did=tag-remove&n=1&select=1&t=prod" {
+		t.Errorf("tag remove: %s", loc)
+	}
+	a, _ = e.svc.MonitorBySlug(ctx, e.scope, "job-a")
+	b, _ = e.svc.MonitorBySlug(ctx, e.scope, "job-b")
+	if len(a.Tags) != 0 || len(b.Tags) != 1 || b.Tags[0] != "prod" {
+		t.Errorf("tags: job-a %v, job-b %v", a.Tags, b.Tags)
+	}
+	// an unknown action and another project's monitor are not found
+	if r := e.post(projPath+"/bulk?select=1", url.Values{"action": {"delete"}, "slug": {"job-a"}}, false); r.code != 404 {
+		t.Errorf("unknown action: %d", r.code)
+	}
+	if r := e.post("/o/acme/p/prod/bulk", url.Values{"action": {"pause"}, "slug": {"job-a"}}, false); r.code != 404 {
+		t.Errorf("another org: %d", r.code)
+	}
 }

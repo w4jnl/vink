@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"MonitorRow"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
+/* @ds-bundle: {"format":4,"namespace":"Vink","components":[{"name":"StateBadge"},{"name":"Button"},{"name":"Chip"},{"name":"Tag"},{"name":"KindIcon"},{"name":"Field"},{"name":"PingUrl"},{"name":"Sparkline"},{"name":"LatencyChart"},{"name":"MonitorRow"},{"name":"BulkBar"},{"name":"UptimeBar"},{"name":"StatusBanner"},{"name":"EmptyState"},{"name":"TopBar"},{"name":"Tabs"},{"name":"FieldRow"},{"name":"Checkbox"},{"name":"Switch"},{"name":"Segmented"},{"name":"KindPicker"},{"name":"Disclosure"},{"name":"Notice"},{"name":"Code"},{"name":"Panel"},{"name":"IncidentRow"},{"name":"SettingsRow"},{"name":"Menu"},{"name":"StateCounts"},{"name":"Avatar"},{"name":"InlineSelect"},{"name":"Usage"},{"name":"AuditRow"},{"name":"ObsRow"},{"name":"Diff"},{"name":"Qr"},{"name":"RecoveryCodes"},{"name":"Divider"}]} */
 /* vink components as canonical HTML. Each function returns the markup a Go html/template
    partial must produce; no framework. Helpers wire the two behaviours the UI has beyond htmx:
    copy-to-clipboard and the two-step destructive confirm. */
@@ -168,15 +168,37 @@
       '<circle cx="' + xy[n - 1].split(',')[0] + '" cy="' + xy[n - 1].split(',')[1] + '" r="2" fill="currentColor"/></svg>';
   }
 
+  /* response time over a window: a line from zero over the full width, with the uptime bar's legend row under it.
+     points: [[x, ms]] with x from 0 (the start of the window) to 1 (now), oldest first; legend: three parts */
+  function LatencyChart(p) {
+    p = p || {}; var pts = p.points || [], w = 960, h = 64, max = 0;
+    pts.forEach(function (q) { if (q[1] > max) max = q[1]; });
+    var xy = pts.map(function (q) { return (q[0] * w).toFixed(1) + ',' + (h - 2 - (max ? q[1] / max : 0) * (h - 6)).toFixed(1); });
+    var legend = p.legend ? '<div class="vk-uptime__legend"><span>' + esc(p.legend[0]) + '</span><span>' + esc(p.legend[1]) + '</span><span>' + esc(p.legend[2]) + '</span></div>' : '';
+    return '<div><svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="' + esc(p.label || 'response time') + '">' +
+      (xy.length ? '<polygon points="' + xy[0].split(',')[0] + ',64 ' + xy.join(' ') + ' ' + xy[xy.length - 1].split(',')[0] + ',64" fill="currentColor" fill-opacity="0.1"/>' +
+        '<polyline points="' + xy.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' : '') +
+      '</svg>' + legend + '</div>';
+  }
+
   function MonitorRow(p) {
     p = p || {}; var s = st(p.state);
     var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data">' + esc(p.next || '') + '</span>';
     var lastCls = (s === 'down' || s === 'late') ? ' vk-row__data--' + s : '';
-    return '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>' +
+    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + '"><span class="vk-row">'
+      : '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>';
+    return open +
       glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></span>' +
       KindIcon({ kind: p.kind }) + '<span class="vk-row__data' + lastCls + '" title="' + esc(p.lastAbs || '') + '">' + esc(p.last) + '</span>' +
       trend + '<span class="vk-row__tags"' + ((p.tags || []).length ? ' title="' + esc(p.tags.join(' ')) + '"' : '') + '>' +
-      (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span></a>';
+      (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span>' + (p.pick ? '</span></label>' : '</a>');
+  }
+
+  /* the actions over a monitor list in select mode: All, Pause, Resume, a tag to add or remove. Lives in the form that wraps the picked rows; the page head's Done leaves select mode */
+  function BulkBar() {
+    var act = function (v, label) { return '<button type="submit" class="vk-btn" name="action" value="' + v + '">' + label + '</button>'; };
+    return '<div class="vk-bulk"><label class="vk-check"><input type="checkbox" data-pick-all><span>All</span></label>' + act('pause', 'Pause') + act('resume', 'Resume') +
+      '<input class="vk-input vk-bulk__tag" type="text" name="tag" placeholder="tag" aria-label="Tag" autocomplete="off">' + act('tag-add', 'Add tag') + act('tag-remove', 'Remove tag') + '</div>';
   }
 
   function UptimeBar(p) {
@@ -218,10 +240,10 @@
       '<details class="vk-popover vk-popover--end"' + (p.open === 'user' ? ' open' : '') + '><summary class="vk-top__user" title="' + esc(user) + '">' + esc(user.charAt(0).toUpperCase()) + '</summary>' + (p.userMenu || '') + '</details></header>';
   }
 
-  /* popover panel for the switcher and user menus. groups: [{ label, role, actions: [{ label, href }], items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline. A group's actions sit at the right of its label row */
+  /* popover panel for the switcher and user menus. groups: [{ label, role, actions: [{ label, href }], items: [{ label, href, current, meta (html), quiet }] }], separated by a hairline. A group's actions sit at the right of its label row. `filter` (its placeholder) puts a field first that narrows the items as you type; wire() runs it */
   function Menu(p) {
     p = p || {};
-    return '<div class="vk-menu">' + (p.groups || []).map(function (g) {
+    return '<div class="vk-menu">' + (p.filter ? '<input class="vk-input vk-menu__filter" type="search" placeholder="' + esc(p.filter) + '" aria-label="' + esc(p.filter) + '" autocomplete="off">' : '') + (p.groups || []).map(function (g) {
       return '<div class="vk-menu__group">' + (g.label ? '<div class="vk-menu__label"><span>' + esc(g.label) + '</span>' + (g.role ? Tag({ label: g.role }) : '') +
         (g.actions && g.actions.length ? '<span class="vk-menu__acts">' + g.actions.map(function (a) { return '<a class="vk-menu__act" href="' + esc(a.href || '#') + '">' + esc(a.label) + '</a>'; }).join('') + '</span>' : '') + '</div>' : '') +
         (g.items || []).map(function (it) {
@@ -264,16 +286,24 @@
     }).join('') + '</nav>';
   }
 
-  /* one incident: open (with Ack), acked (who over when), or resolved (muted). The name links to the monitor. */
+  /* one incident: open (with Ack), acked (who over when), or resolved (muted). The name links to the monitor.
+     A note line follows the row: `note` (text), `noteHref` (the link that opens its form, for people who may write it), or the form itself when `noteAction` is set
+     (`noteCancel`, and `noteExtra`: trusted HTML inside the form, the CSRF field). */
   function IncidentRow(p) {
     p = p || {}; var s = p.state || 'open', done = s === 'resolved', by = 'acked by ' + (p.ackedBy || 'j');
-    var act = s === 'open' ? Button({ label: 'Ack' }) : s === 'acked' ? '<span title="' + esc(by) + '">' + esc(by) + '</span>' + (p.ackedAt ? '<span>' + esc(p.ackedAt) + '</span>' : '') : '<span>resolved ' + esc(p.resolved || '') + '</span>';
+    var act = s === 'open' ? Button({ label: 'Ack' }) : s === 'acked' ? '<span title="' + esc(by) + '">' + esc(by) + '</span>' + (p.ackedAt ? '<span>' + esc(p.ackedAt) + '</span>' : '') : '<span>resolved ' + esc(p.resolved || '') + '</span>' + (p.noteHref && !p.note && !p.noteAction ? '<a class="vk-link" href="' + esc(p.noteHref) + '">add note</a>' : '');
+    var note = '';
+    if (p.noteAction) note = '<form class="vk-irow__note vk-irow__note--form" method="post" action="' + esc(p.noteAction) + '">' + (p.noteExtra || '') +
+      '<input class="vk-input" type="text" name="note" value="' + esc(p.note || '') + '" maxlength="280" aria-label="Note" placeholder="What is going on, in a sentence" autocomplete="off" autofocus>' +
+      Button({ label: 'Save', variant: 'primary', type: 'submit' }) + Button({ label: 'Cancel', href: p.noteCancel || '#' }) + '<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>';
+    else if (p.note) note = '<div class="vk-irow__note"><span>' + esc(p.note) + '</span>' + (p.noteHref ? '<a class="vk-link" href="' + esc(p.noteHref) + '">Edit note</a>' : '') + '</div>';
+    else if (p.noteHref && !done) note = '<div class="vk-irow__note"><a class="vk-link" href="' + esc(p.noteHref) + '">Add a note</a></div>';
     return '<div class="vk-irow vk-irow--' + esc(s) + '">' + glyph(done ? 'up' : 'down') +
       '<a class="vk-irow__name" href="' + esc(p.href || '#') + '"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></a>' +
       '<span class="vk-irow__data" title="' + esc(p.reason) + '">' + esc(p.reason) + '</span>' +
       '<span class="vk-irow__data" title="' + esc(p.openedAbs || '') + '">' + esc(p.opened) + '</span>' +
       '<span class="vk-irow__data' + (done ? '' : ' vk-irow__data--live') + '">' + esc(p.duration) + '</span>' +
-      '<span class="vk-irow__act">' + act + '</span></div>';
+      '<span class="vk-irow__act">' + act + '</span></div>' + note;
   }
 
   /* one row of a settings list; `prose: true` sets `sub` as a sentence instead of mono data; `href` makes the title a link (opens a drawer), `current` marks the open one. cells: [{text | html, size: 's'|'m'|'l', mono, ink}]; `lead`, `titleHtml`, `actions` are trusted HTML.
@@ -365,6 +395,27 @@
       document.addEventListener('click', function (e) { document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') document.querySelectorAll('details.vk-popover[open]').forEach(function (d) { d.open = false; d.querySelector('summary').focus(); }); });
     }
+    root.querySelectorAll('[data-pick-all]').forEach(function (a) {
+      if (a.__vk) return; a.__vk = 1;
+      a.addEventListener('change', function () { (a.form || document).querySelectorAll('.vk-pick__box').forEach(function (b) { b.checked = a.checked; }); });
+    });
+    root.querySelectorAll('.vk-menu__filter').forEach(function (f) {
+      if (f.__vk) return; f.__vk = 1;
+      var menu = f.parentNode, pop = menu.parentNode;
+      var run = function () {
+        var q = f.value.trim().toLowerCase(), first = true;
+        menu.querySelectorAll('.vk-menu__group').forEach(function (g) {
+          var label = g.querySelector('.vk-menu__label > span'), inLabel = label && label.textContent.toLowerCase().indexOf(q) === 0, any = false;
+          g.querySelectorAll('.vk-menu__item').forEach(function (it) { var ok = !q || inLabel || it.firstChild.textContent.toLowerCase().indexOf(q) >= 0; it.hidden = !ok; if (ok) any = true; });
+          g.hidden = !!q && (!label || !(any || inLabel));
+          if (g.previousElementSibling && g.previousElementSibling.tagName === 'HR') g.previousElementSibling.hidden = g.hidden || first;
+          if (!g.hidden) first = false;
+        });
+      };
+      f.addEventListener('input', run);
+      f.addEventListener('keydown', function (e) { if (e.key !== 'Enter') return; e.preventDefault(); var first = menu.querySelector('.vk-menu__group:not([hidden]) .vk-menu__item:not([hidden])'); if (first) first.click(); });
+      pop.addEventListener('toggle', function () { f.value = ''; run(); if (pop.open && window.matchMedia('(hover: hover)').matches) f.focus(); });
+    });
     root.querySelectorAll('.vk-switch').forEach(function (s) {
       if (s.__vk) return; s.__vk = 1;
       s.addEventListener('click', function () { if (s.hasAttribute('hx-post')) return; var on = s.getAttribute('aria-checked') !== 'true';
@@ -375,7 +426,7 @@
   var w = window; w.Vink = w.Vink || {};
   var api = { Mark: Mark, StateBadge: StateBadge, Button: Button, Chip: Chip, Tag: Tag, KindIcon: KindIcon, Field: Field, PingUrl: PingUrl, Sparkline: Sparkline,
     MonitorRow: MonitorRow, UptimeBar: UptimeBar, StatusBanner: StatusBanner, EmptyState: EmptyState,
-    TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
+    LatencyChart: LatencyChart, BulkBar: BulkBar, TopBar: TopBar, Tabs: Tabs, FieldRow: FieldRow, Checkbox: Checkbox, Switch: Switch, Segmented: Segmented, KindPicker: KindPicker,
     Disclosure: Disclosure, Notice: Notice, Code: Code, Panel: Panel, IncidentRow: IncidentRow, SettingsRow: SettingsRow,
     Menu: Menu, StateCounts: StateCounts, Avatar: Avatar, InlineSelect: InlineSelect, Usage: Usage,
     AuditRow: AuditRow, ObsRow: ObsRow, Diff: Diff, Qr: Qr, RecoveryCodes: RecoveryCodes, Divider: Divider, wire: wire, esc: esc };

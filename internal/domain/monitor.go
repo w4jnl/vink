@@ -215,6 +215,8 @@ type Incident struct {
 	AckedAt      *time.Time
 	OpenEventID  string
 	CloseEventID string
+	// Note is what people wrote about the incident; status pages show it.
+	Note string
 }
 
 // Open reports whether the incident is unresolved.

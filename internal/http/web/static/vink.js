@@ -44,6 +44,55 @@
     if (want && link.getAttribute('href') !== want) link.setAttribute('href', want);
   }
 
+  // The switcher's filter narrows the projects as you type; the start of an
+  // org's name keeps all of its projects. Enter opens the first one left.
+  function menuFilters(root) {
+    root.querySelectorAll('.vk-menu__filter').forEach(function (f) {
+      if (f.__vk) return;
+      f.__vk = 1;
+      var menu = f.parentNode, pop = menu.parentNode;
+      var run = function () {
+        var q = f.value.trim().toLowerCase(), first = true;
+        menu.querySelectorAll('.vk-menu__group').forEach(function (g) {
+          var label = g.querySelector('.vk-menu__label > span');
+          var inLabel = label && label.textContent.toLowerCase().indexOf(q) === 0, any = false;
+          g.querySelectorAll('.vk-menu__item').forEach(function (it) {
+            var ok = !q || inLabel || it.firstChild.textContent.toLowerCase().indexOf(q) >= 0;
+            it.hidden = !ok;
+            if (ok) any = true;
+          });
+          g.hidden = !!q && (!label || !(any || inLabel));
+          var sep = g.previousElementSibling;
+          if (sep && sep.tagName === 'HR') sep.hidden = g.hidden || first;
+          if (!g.hidden) first = false;
+        });
+      };
+      f.addEventListener('input', run);
+      f.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        var first = menu.querySelector('.vk-menu__group:not([hidden]) .vk-menu__item:not([hidden])');
+        if (first) first.click();
+      });
+      pop.addEventListener('toggle', function () {
+        f.value = '';
+        run();
+        if (pop.open && window.matchMedia('(hover: hover)').matches) f.focus();
+      });
+    });
+  }
+
+  // Select mode's "All" box ticks every row of its form.
+  function pickAll(root) {
+    root.querySelectorAll('[data-pick-all]').forEach(function (a) {
+      if (a.__vk) return;
+      a.__vk = 1;
+      a.addEventListener('change', function () {
+        (a.form || document).querySelectorAll('.vk-pick__box').forEach(function (b) { b.checked = a.checked; });
+      });
+    });
+  }
+
   // The switcher and the user menu are <details> popovers: one open at a
   // time, closed on Escape and on a click outside.
   function popovers(root) {
@@ -102,12 +151,12 @@
     if (s) s.dispatchEvent(new CustomEvent('preview'));
   });
   document.addEventListener('DOMContentLoaded', function () {
-    wire(document); popovers(document); favicon(); syncDrawer();
+    wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer();
     // the tab strip scrolls sideways on phones: keep the current tab in view
     var tab = document.querySelector('.vk-tab[aria-current]');
     if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  document.addEventListener('htmx:after:settle', function () { wire(document); popovers(document); favicon(); syncDrawer(); });
+  document.addEventListener('htmx:after:settle', function () { wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer(); });
   // htmx 4 hands the request context as e.detail.ctx (htmx 2 put headers
   // on e.detail). Set the header where it exists, and for a state-changing
   // request without a form put the token in the body too, so a bare

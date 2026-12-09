@@ -196,10 +196,17 @@ type IncidentOut struct {
 	Open        bool       `json:"open"`
 	// Reason is the event reason that opened the incident.
 	Reason string `json:"reason,omitempty"`
+	// Note is what people wrote about it; status pages show it.
+	Note string `json:"note,omitempty"`
+}
+
+// IncidentNoteIn sets or, when empty, clears an incident's note.
+type IncidentNoteIn struct {
+	Note string `json:"note"`
 }
 
 func incidentOut(i *domain.Incident) IncidentOut {
-	return IncidentOut{ID: i.ID, Monitor: i.MonitorSlug, MonitorName: i.MonitorName, OpenedAt: i.OpenedAt, ResolvedAt: i.ResolvedAt, AckedBy: i.AckedBy, AckedAt: i.AckedAt, Open: i.Open(), Reason: i.Reason}
+	return IncidentOut{ID: i.ID, Monitor: i.MonitorSlug, MonitorName: i.MonitorName, OpenedAt: i.OpenedAt, ResolvedAt: i.ResolvedAt, AckedBy: i.AckedBy, AckedAt: i.AckedAt, Open: i.Open(), Reason: i.Reason, Note: i.Note}
 }
 
 // ChannelIn creates or replaces a channel.

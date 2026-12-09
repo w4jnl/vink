@@ -129,7 +129,7 @@ func render(t *testing.T, c goldenCase) string {
 		}
 		return string(Tabs(tabs, str("current"), str("label")))
 	case "IncidentRow":
-		return string(IncidentRow(IncidentRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Href: str("href"), Reason: str("reason"), Opened: str("opened"), OpenedAbs: str("openedAbs"), Duration: str("duration"), AckedBy: str("ackedBy"), AckedAt: str("ackedAt"), Resolved: str("resolved")}))
+		return string(IncidentRow(IncidentRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Href: str("href"), Reason: str("reason"), Opened: str("opened"), OpenedAbs: str("openedAbs"), Duration: str("duration"), AckedBy: str("ackedBy"), AckedAt: str("ackedAt"), Resolved: str("resolved"), Note: str("note"), NoteHref: str("noteHref"), NoteAction: str("noteAction"), NoteCancel: str("noteCancel"), NoteExtra: HTML(str("noteExtra"))}))
 	case "SettingsRow":
 		sp := SettingsRowProps{Title: str("title"), TitleHTML: HTML(str("titleHtml")), Sub: str("sub"), Prose: boolean("prose"), Muted: boolean("muted"), Href: str("href"), Current: boolean("current"), Actions: HTML(str("actions"))}
 		if lead, ok := p["lead"]; ok {
@@ -167,7 +167,7 @@ func render(t *testing.T, c goldenCase) string {
 			}
 			groups = append(groups, g)
 		}
-		return string(Menu(groups))
+		return string(MenuFiltered(str("filter"), groups))
 	case "StateCounts":
 		n := func(k string) int { v, _ := p[k].(float64); return int(v) }
 		return string(StateCounts(StateCountsProps{Down: n("down"), Late: n("late"), Up: n("up"), Paused: n("paused"), New: n("new"), Problems: boolean("problems")}))
@@ -181,14 +181,25 @@ func render(t *testing.T, c goldenCase) string {
 		return string(Usage(int(v), int(m), str("label")))
 	case "PingUrl":
 		return string(PingURL(str("base"), str("key"), str("slug")))
+	case "LatencyChart":
+		lp := LatencyChartProps{Label: str("label"), Legend: strs("legend")}
+		if raw, ok := p["points"].([]any); ok {
+			for _, r := range raw {
+				pair := r.([]any)
+				lp.Points = append(lp.Points, ChartPoint{X: pair[0].(float64), Ms: pair[1].(float64)})
+			}
+		}
+		return string(LatencyChart(lp))
 	case "Sparkline":
 		return string(Sparkline(floats("points"), str("state")))
 	case "MonitorRow":
-		mp := MonitorRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Kind: str("kind"), Last: str("last"), LastAbs: str("lastAbs"), Next: str("next"), Tags: strs("tags"), Href: str("href"), Current: boolean("current")}
+		mp := MonitorRowProps{State: str("state"), Name: str("name"), Slug: str("slug"), Kind: str("kind"), Last: str("last"), LastAbs: str("lastAbs"), Next: str("next"), Tags: strs("tags"), Href: str("href"), Current: boolean("current"), Pick: boolean("pick")}
 		if _, ok := p["points"]; ok {
 			mp.Points = floats("points")
 		}
 		return string(MonitorRow(mp))
+	case "BulkBar":
+		return string(BulkBar())
 	case "UptimeBar":
 		return string(UptimeBar(UptimeBarProps{Cells: strs("days"), Titles: strs("titles"), Compact: boolean("compact"), Track: boolean("track"), Label: str("label"), Legend: strs("legend")}))
 	case "StatusBanner":

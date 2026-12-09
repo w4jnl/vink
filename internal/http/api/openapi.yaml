@@ -285,6 +285,7 @@ components:
         acked_at: {type: [string, "null"], format: date-time}
         open: {type: boolean}
         reason: {type: string, description: the event reason that opened it}
+        note: {type: string, description: "what people wrote about it, at most 280 characters; status pages that list incidents show it"}
     ChannelIn:
       type: object
       required: [name, kind, config]
@@ -664,6 +665,12 @@ paths:
   /incidents/{id}/ack:
     parameters: [{$ref: "#/components/parameters/id"}]
     post: {summary: Acknowledge an open incident (silences repeats), responses: {"200": {description: The incident.}, "409": {description: Already resolved.}}}
+  /incidents/{id}/note:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    put:
+      summary: Set or clear the note on an incident, open or resolved (status pages that list incidents show it)
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [note], properties: {note: {type: string, maxLength: 280}}}}}}
+      responses: {"200": {description: The incident.}, "422": {description: The note is too long.}}
   /channels:
     get: {summary: List channels, responses: {"200": {description: Channels with secrets redacted.}}}
     post:

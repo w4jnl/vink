@@ -123,6 +123,7 @@ func (h *Web) Mount(mux *http.ServeMux) {
 
 	p := "/o/{org}/p/{project}"
 	mux.Handle("GET "+p, h.project(h.monitors))
+	mux.Handle("POST "+p+"/bulk", h.project(h.bulkMonitors))
 	mux.Handle("GET "+p+"/m/new", h.project(h.newMonitor))
 	mux.Handle("POST "+p+"/m/new", h.project(h.createMonitor))
 	mux.Handle("POST "+p+"/m/preview", h.project(h.previewMonitor))
@@ -138,6 +139,7 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/m/{slug}/delete", h.project(h.deleteMonitor))
 	mux.Handle("GET "+p+"/incidents", h.project(h.incidents))
 	mux.Handle("POST "+p+"/incidents/{id}/ack", h.project(h.ackIncident))
+	mux.Handle("POST "+p+"/incidents/{id}/note", h.project(h.noteIncident))
 	mux.Handle("GET "+p+"/settings", h.project(h.settingsRedirect))
 	mux.Handle("GET "+p+"/settings/{tab}", h.project(h.settings))
 	mux.Handle("POST "+p+"/settings/channels", h.project(h.saveChannel))
@@ -365,6 +367,10 @@ func (h *Web) baseFor(c *reqCtx, title, section string) base {
 	return b
 }
 
+// switcherFilterFrom is the number of projects from which the switcher
+// gets its filter field; below it the list fits a glance.
+const switcherFilterFrom = 8
+
 // menus builds the switcher (every org and project the viewer can see,
 // problem counts, + Project and Settings on an org's row for its admins,
 // All projects at the end) and the user
@@ -444,7 +450,11 @@ func (h *Web) menus(c *reqCtx, b *base) {
 			Meta: ui.HTML(`<span class="vk-counts__none">` + strconv.Itoa(len(projects)) + `</span>`),
 		}}})
 	}
-	b.Menu = ui.Menu(groups)
+	filter := ""
+	if len(projects) >= switcherFilterFrom {
+		filter = "Find a project"
+	}
+	b.Menu = ui.MenuFiltered(filter, groups)
 	role := ""
 	if p.InstanceAdmin {
 		role = "instance admin"

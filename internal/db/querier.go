@@ -220,6 +220,7 @@ type Querier interface {
 	ListMaintenance(ctx context.Context, projectID string) ([]Maintenance, error)
 	ListMembershipsForOrg(ctx context.Context, orgID string) ([]ListMembershipsForOrgRow, error)
 	ListMembershipsForUser(ctx context.Context, userID string) ([]ListMembershipsForUserRow, error)
+	ListMonitorLatenciesSince(ctx context.Context, arg ListMonitorLatenciesSinceParams) ([]ListMonitorLatenciesSinceRow, error)
 	ListMonitors(ctx context.Context, projectID string) ([]Monitor, error)
 	// tenancy: root (metrics endpoint, instance-wide)
 	ListMonitorsForMetrics(ctx context.Context) ([]ListMonitorsForMetricsRow, error)
@@ -286,6 +287,7 @@ type Querier interface {
 	RevokeOrgAPIKey(ctx context.Context, arg RevokeOrgAPIKeyParams) (int64, error)
 	RotatePingKey(ctx context.Context, arg RotatePingKeyParams) error
 	SetChannelEnabled(ctx context.Context, arg SetChannelEnabledParams) (Channel, error)
+	SetIncidentNote(ctx context.Context, arg SetIncidentNoteParams) (int64, error)
 	SetInstanceAdmin(ctx context.Context, arg SetInstanceAdminParams) (int64, error)
 	// tenancy: root (instance facts)
 	SetInstanceMeta(ctx context.Context, arg SetInstanceMetaParams) error

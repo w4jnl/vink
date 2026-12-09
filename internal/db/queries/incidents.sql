@@ -44,3 +44,7 @@ SELECT i.*, m.slug AS monitor_slug, m.name AS monitor_name
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id
 WHERE i.resolved_at IS NULL AND i.acked_at IS NULL AND m.paused = 0
 ORDER BY i.opened_at;
+
+-- name: SetIncidentNote :execrows
+UPDATE incidents SET note = ?
+WHERE project_id = ? AND id = ?;

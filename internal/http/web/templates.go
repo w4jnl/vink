@@ -46,6 +46,7 @@ func NewTemplates(static *Static) (*Templates, error) {
 			return ui.MonitorRow(p), err
 		},
 		"obsrow":       ui.ObsRow,
+		"bulkbar":      ui.BulkBar,
 		"statusbanner": ui.StatusBanner,
 		"emptystate":   ui.EmptyState,
 		"mark":         ui.Mark,

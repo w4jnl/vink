@@ -40,7 +40,7 @@ export declare function Panel(props: { title?: string; note?: string; body?: str
 export declare function TopBar(props: { org?: string; project?: string; section?: 'monitors' | 'incidents' | 'settings' | 'none' | 'org'; incidents?: number; user?: string;
   hrefs?: Partial<Record<'home' | 'monitors' | 'incidents' | 'settings', string>>; menu?: string; userMenu?: string; open?: 'switcher' | 'user' }): string;
 /** Popover panel for the switcher and user menus. `meta` is trusted HTML. */
-export declare function Menu(props: { groups: Array<{ label?: string; role?: string; actions?: Array<{ label: string; href?: string }>; items: Array<{ label: string; href?: string; current?: boolean; meta?: string; quiet?: boolean }> }> }): string;
+export declare function Menu(props: { filter?: string; groups: Array<{ label?: string; role?: string; actions?: Array<{ label: string; href?: string }>; items: Array<{ label: string; href?: string; current?: boolean; meta?: string; quiet?: boolean }> }> }): string;
 /** Monitors per state as glyph + number; `problems` shows only down and late, or "all up". */
 export declare function StateCounts(props: { down?: number; late?: number; up?: number; paused?: number; new?: number; problems?: boolean }): string;
 /** Initial in a 28px circle. */
@@ -65,7 +65,7 @@ export declare function Divider(props?: { label?: string }): string;
 /** Page sections as links (settings tabs). */
 export declare function Tabs(props: { tabs: Array<{ id: string; label: string; count?: number; href?: string }>; current?: string; label?: string }): string;
 /** One incident row: open (Ack), acked, or resolved. */
-export declare function IncidentRow(props: { state?: 'open' | 'acked' | 'resolved'; name: string; slug: string; href?: string; reason: string; opened: string; openedAbs?: string; duration: string; ackedBy?: string; resolved?: string }): string;
+export declare function IncidentRow(props: { state?: 'open' | 'acked' | 'resolved'; name: string; slug: string; href?: string; reason: string; opened: string; openedAbs?: string; duration: string; ackedBy?: string; resolved?: string; note?: string; noteHref?: string; noteAction?: string; noteCancel?: string; noteExtra?: string }): string;
 /** One settings list row; `lead`, `titleHtml`, `actions`, cell `html` are trusted HTML. */
 export declare function SettingsRow(props: { title?: string; titleHtml?: string; sub?: string; prose?: boolean; lead?: string; muted?: boolean; href?: string; current?: boolean;
   cells?: Array<{ text?: string; html?: string; size?: 's' | 'm' | 'l'; mono?: boolean; ink?: boolean }>; actions?: string }): string;
@@ -73,8 +73,10 @@ export declare function SettingsRow(props: { title?: string; titleHtml?: string;
 export declare function PingUrl(props: { base?: string; key?: string; slug?: string }): string;
 /** 96x20 latency trend; the last point is marked. Colour follows state. */
 export declare function Sparkline(props: { points: number[]; state?: State }): string;
+export declare function LatencyChart(props: { points: Array<[number, number]>; label?: string; legend?: [string, string, string] }): string;
 /** One row of the monitor list: glyph, name + slug, kind, last observation, trend or next due, tags. */
-export declare function MonitorRow(props: { state: State; name: string; slug: string; kind: Kind; last: string; lastAbs?: string; next?: string; points?: number[]; tags?: string[]; href?: string; current?: boolean }): string;
+export declare function MonitorRow(props: { state: State; name: string; slug: string; kind: Kind; last: string; lastAbs?: string; next?: string; points?: number[]; tags?: string[]; href?: string; current?: boolean; pick?: boolean }): string;
+export declare function BulkBar(): string;
 /** One cell per day (status page, 90) or per hour (drawer, 24, `compact`); `track` for the 90-day look; `titles` one hover line per cell. */
 export declare function UptimeBar(props: { days: Array<'up' | 'late' | 'down' | 'none'>; titles?: string[]; compact?: boolean; track?: boolean; label?: string; legend?: [string, string, string] }): string;
 /** Status page headline: all clear, degraded, outage or maintenance. */
@@ -88,5 +90,5 @@ export declare function wire(root?: ParentNode): void;
 declare global { interface Window { Vink: { StateBadge: typeof StateBadge; Button: typeof Button; Chip: typeof Chip; Tag: typeof Tag; KindIcon: typeof KindIcon; Field: typeof Field; PingUrl: typeof PingUrl; Sparkline: typeof Sparkline; MonitorRow: typeof MonitorRow; UptimeBar: typeof UptimeBar; StatusBanner: typeof StatusBanner; EmptyState: typeof EmptyState; Mark: typeof Mark;
   TopBar: typeof TopBar; Tabs: typeof Tabs; FieldRow: typeof FieldRow; Checkbox: typeof Checkbox; Switch: typeof Switch; Segmented: typeof Segmented; KindPicker: typeof KindPicker;
   Disclosure: typeof Disclosure; Notice: typeof Notice; Code: typeof Code; Panel: typeof Panel; IncidentRow: typeof IncidentRow; SettingsRow: typeof SettingsRow;
-  Menu: typeof Menu; StateCounts: typeof StateCounts; Avatar: typeof Avatar; InlineSelect: typeof InlineSelect; Usage: typeof Usage;
+  LatencyChart: typeof LatencyChart; BulkBar: typeof BulkBar; Menu: typeof Menu; StateCounts: typeof StateCounts; Avatar: typeof Avatar; InlineSelect: typeof InlineSelect; Usage: typeof Usage;
   AuditRow: typeof AuditRow; ObsRow: typeof ObsRow; Diff: typeof Diff; Qr: typeof Qr; RecoveryCodes: typeof RecoveryCodes; Divider: typeof Divider; wire: typeof wire } } }

@@ -46,7 +46,7 @@ func (q *Queries) CountOpenIncidents(ctx context.Context, projectID string) (int
 }
 
 const getIncident = `-- name: GetIncident :one
-SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, COALESCE(e.reason, '') AS reason
+SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, COALESCE(e.reason, '') AS reason
 FROM incidents i LEFT JOIN events e ON e.id = i.open_event_id
 WHERE i.project_id = ? AND i.id = ?
 `
@@ -66,6 +66,7 @@ type GetIncidentRow struct {
 	AckedAt      *int64
 	OpenEventID  string
 	CloseEventID *string
+	Note         string
 	Reason       string
 }
 
@@ -82,13 +83,14 @@ func (q *Queries) GetIncident(ctx context.Context, arg GetIncidentParams) (GetIn
 		&i.AckedAt,
 		&i.OpenEventID,
 		&i.CloseEventID,
+		&i.Note,
 		&i.Reason,
 	)
 	return i, err
 }
 
 const getOpenIncidentForMonitor = `-- name: GetOpenIncidentForMonitor :one
-SELECT id, monitor_id, project_id, opened_at, resolved_at, acked_by, acked_at, open_event_id, close_event_id FROM incidents
+SELECT id, monitor_id, project_id, opened_at, resolved_at, acked_by, acked_at, open_event_id, close_event_id, note FROM incidents
 WHERE project_id = ? AND monitor_id = ? AND resolved_at IS NULL
 ORDER BY opened_at DESC
 LIMIT 1
@@ -112,12 +114,13 @@ func (q *Queries) GetOpenIncidentForMonitor(ctx context.Context, arg GetOpenInci
 		&i.AckedAt,
 		&i.OpenEventID,
 		&i.CloseEventID,
+		&i.Note,
 	)
 	return i, err
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
+SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id LEFT JOIN events e ON e.id = i.open_event_id
 WHERE i.project_id = ?1 AND (i.resolved_at IS NULL OR i.resolved_at >= ?2)
 ORDER BY (i.resolved_at IS NULL) DESC, i.opened_at DESC
@@ -140,6 +143,7 @@ type ListIncidentsRow struct {
 	AckedAt      *int64
 	OpenEventID  string
 	CloseEventID *string
+	Note         string
 	MonitorSlug  string
 	MonitorName  string
 	MonitorTags  string
@@ -165,6 +169,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.AckedAt,
 			&i.OpenEventID,
 			&i.CloseEventID,
+			&i.Note,
 			&i.MonitorSlug,
 			&i.MonitorName,
 			&i.MonitorTags,
@@ -184,7 +189,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 }
 
 const listOpenIncidents = `-- name: ListOpenIncidents :many
-SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
+SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id LEFT JOIN events e ON e.id = i.open_event_id
 WHERE i.project_id = ? AND i.resolved_at IS NULL
 ORDER BY i.opened_at DESC
@@ -200,6 +205,7 @@ type ListOpenIncidentsRow struct {
 	AckedAt      *int64
 	OpenEventID  string
 	CloseEventID *string
+	Note         string
 	MonitorSlug  string
 	MonitorName  string
 	MonitorTags  string
@@ -225,6 +231,7 @@ func (q *Queries) ListOpenIncidents(ctx context.Context, projectID string) ([]Li
 			&i.AckedAt,
 			&i.OpenEventID,
 			&i.CloseEventID,
+			&i.Note,
 			&i.MonitorSlug,
 			&i.MonitorName,
 			&i.MonitorTags,
@@ -244,7 +251,7 @@ func (q *Queries) ListOpenIncidents(ctx context.Context, projectID string) ([]Li
 }
 
 const listOpenUnackedIncidents = `-- name: ListOpenUnackedIncidents :many
-SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, m.slug AS monitor_slug, m.name AS monitor_name
+SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, m.slug AS monitor_slug, m.name AS monitor_name
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id
 WHERE i.resolved_at IS NULL AND i.acked_at IS NULL AND m.paused = 0
 ORDER BY i.opened_at
@@ -260,6 +267,7 @@ type ListOpenUnackedIncidentsRow struct {
 	AckedAt      *int64
 	OpenEventID  string
 	CloseEventID *string
+	Note         string
 	MonitorSlug  string
 	MonitorName  string
 }
@@ -284,6 +292,7 @@ func (q *Queries) ListOpenUnackedIncidents(ctx context.Context) ([]ListOpenUnack
 			&i.AckedAt,
 			&i.OpenEventID,
 			&i.CloseEventID,
+			&i.Note,
 			&i.MonitorSlug,
 			&i.MonitorName,
 		); err != nil {
@@ -303,7 +312,7 @@ func (q *Queries) ListOpenUnackedIncidents(ctx context.Context) ([]ListOpenUnack
 const openIncident = `-- name: OpenIncident :one
 INSERT INTO incidents (id, monitor_id, project_id, opened_at, open_event_id)
 VALUES (?, ?, ?, ?, ?)
-RETURNING id, monitor_id, project_id, opened_at, resolved_at, acked_by, acked_at, open_event_id, close_event_id
+RETURNING id, monitor_id, project_id, opened_at, resolved_at, acked_by, acked_at, open_event_id, close_event_id, note
 `
 
 type OpenIncidentParams struct {
@@ -333,6 +342,7 @@ func (q *Queries) OpenIncident(ctx context.Context, arg OpenIncidentParams) (Inc
 		&i.AckedAt,
 		&i.OpenEventID,
 		&i.CloseEventID,
+		&i.Note,
 	)
 	return i, err
 }
@@ -357,4 +367,23 @@ func (q *Queries) ResolveIncident(ctx context.Context, arg ResolveIncidentParams
 		arg.ID,
 	)
 	return err
+}
+
+const setIncidentNote = `-- name: SetIncidentNote :execrows
+UPDATE incidents SET note = ?
+WHERE project_id = ? AND id = ?
+`
+
+type SetIncidentNoteParams struct {
+	Note      string
+	ProjectID string
+	ID        string
+}
+
+func (q *Queries) SetIncidentNote(ctx context.Context, arg SetIncidentNoteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setIncidentNote, arg.Note, arg.ProjectID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

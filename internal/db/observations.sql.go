@@ -191,6 +191,46 @@ func (q *Queries) ListLatenciesSince(ctx context.Context, arg ListLatenciesSince
 	return items, nil
 }
 
+const listMonitorLatenciesSince = `-- name: ListMonitorLatenciesSince :many
+SELECT at, latency_ms FROM observations
+WHERE project_id = ? AND monitor_id = ? AND at >= ? AND latency_ms IS NOT NULL
+ORDER BY at
+`
+
+type ListMonitorLatenciesSinceParams struct {
+	ProjectID string
+	MonitorID string
+	At        int64
+}
+
+type ListMonitorLatenciesSinceRow struct {
+	At        int64
+	LatencyMs *int64
+}
+
+func (q *Queries) ListMonitorLatenciesSince(ctx context.Context, arg ListMonitorLatenciesSinceParams) ([]ListMonitorLatenciesSinceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorLatenciesSince, arg.ProjectID, arg.MonitorID, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMonitorLatenciesSinceRow
+	for rows.Next() {
+		var i ListMonitorLatenciesSinceRow
+		if err := rows.Scan(&i.At, &i.LatencyMs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listObservations = `-- name: ListObservations :many
 SELECT id, monitor_id, project_id, at, source, signal, ok, latency_ms, exit_code, run_id, duration_ms, remote_addr, user_agent, body_ref, detail FROM observations
 WHERE project_id = ?1 AND monitor_id = ?2

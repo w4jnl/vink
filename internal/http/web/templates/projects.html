@@ -1,5 +1,7 @@
-{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main"><div class="vk-main__head"><h1>Projects</h1><span class="vk-muted vk-mono">{{len .Projects}}</span></div>
-<div class="vk-srows">{{range .Projects}}{{settingsrow (dict "Title" .Name "Sub" (print .OrgSlug " / " .Slug) "Href" .Path "Cells" .Cells)}}
-{{end}}{{range .Empty}}{{if .AddPath}}{{settingsrow (dict "Title" "Add the first project" "Sub" .Slug "Href" .AddPath "Muted" true "Cells" .Cells)}}
-{{else}}{{settingsrow (dict "Title" .Slug "Sub" "No projects yet. Ask an org admin to add one." "Prose" true "Muted" true)}}
-{{end}}{{end}}</div>{{if and (not .Projects) (not .Empty)}}<div class="vk-empty"><h3>No projects</h3><p>You are not a member of any org yet.</p></div>{{end}}</main></div>{{end}}
+{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main"><div class="vk-main__head"><h1>Projects</h1><span class="vk-muted vk-mono">{{.Total}}</span>{{if .Counts}}<span class="vk-main__actions">{{.Counts}}</span>{{end}}</div>
+{{range .Groups}}<h2 class="vk-listhead">{{.Slug}} <span>{{.Role}}</span></h2>
+<div class="vk-srows">{{range .Projects}}{{settingsrow (dict "Title" .Name "Sub" .Sub "Href" .Path "Cells" .Cells)}}
+{{else}}{{if .AddPath}}{{settingsrow (dict "Title" "Add the first project" "Sub" "This org has no projects yet." "Prose" true "Href" .AddPath "Muted" true)}}
+{{else}}{{settingsrow (dict "Title" "No projects yet" "Sub" "Ask an org admin to add one." "Prose" true "Muted" true)}}
+{{end}}{{end}}</div>
+{{end}}{{if not .Groups}}<div class="vk-empty"><h3>No projects</h3><p>You are not a member of any org yet.</p></div>{{end}}</main></div>{{end}}

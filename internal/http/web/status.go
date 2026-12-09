@@ -53,7 +53,7 @@ type statusItem struct {
 
 // statusIncident is a row of open or past incidents: the monitor, its
 // project on an org page, and when. Never the reason.
-type statusIncident struct{ Name, Project, Since string }
+type statusIncident struct{ Name, Project, Since, Note string }
 
 func (h *Web) mountStatus(mux *http.ServeMux) {
 	mux.Handle("GET /s/{slug}", h.publicPage(h.statusPage))
@@ -202,14 +202,14 @@ func (h *Web) renderStatus(w http.ResponseWriter, r *http.Request, page *domain.
 	open, days := page.IncidentWindow()
 	d.ShowOpen, d.ShowPast = open, days > 0
 	for _, inc := range st.Incidents {
-		d.Incidents = append(d.Incidents, statusIncident{Name: inc.MonitorName, Project: projectOf(inc.ProjectID, true), Since: "since " + timefmt.Clock(inc.OpenedAt, loc)[:5]})
+		d.Incidents = append(d.Incidents, statusIncident{Name: inc.MonitorName, Project: projectOf(inc.ProjectID, true), Since: "since " + timefmt.Clock(inc.OpenedAt, loc)[:5], Note: inc.Note})
 	}
 	for _, inc := range st.PastIncidents {
 		when := inc.OpenedAt.In(loc).Format("2 Jan 15:04")
 		if inc.ResolvedAt != nil {
 			when += " · " + timefmt.Span(inc.ResolvedAt.Sub(inc.OpenedAt))
 		}
-		d.Past = append(d.Past, statusIncident{Name: inc.MonitorName, Project: projectOf(inc.ProjectID, true), Since: when})
+		d.Past = append(d.Past, statusIncident{Name: inc.MonitorName, Project: projectOf(inc.ProjectID, true), Since: when, Note: inc.Note})
 	}
 	if d.ShowPast && len(d.Past) == 0 {
 		d.PastEmpty = fmt.Sprintf("No incidents in the last %d days.", days)

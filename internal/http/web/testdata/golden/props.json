@@ -215,6 +215,47 @@
   }
  },
  {
+  "name": "latencychart",
+  "component": "LatencyChart",
+  "props": {
+   "points": [
+    [
+     0,
+     80
+    ],
+    [
+     0.25,
+     82
+    ],
+    [
+     0.5,
+     400
+    ],
+    [
+     0.75,
+     1200
+    ],
+    [
+     1,
+     90
+    ]
+   ],
+   "label": "response time, last 24 hours",
+   "legend": [
+    "24 h ago",
+    "median 90 ms · max 1.2 s",
+    "now"
+   ]
+  }
+ },
+ {
+  "name": "latencychart-empty",
+  "component": "LatencyChart",
+  "props": {
+   "points": []
+  }
+ },
+ {
   "name": "sparkline-one",
   "component": "Sparkline",
   "props": {
@@ -274,6 +315,27 @@
    "href": "/o/w4j/p/homelab/m/api-health",
    "current": true
   }
+ },
+ {
+  "name": "monitorrow-pick",
+  "component": "MonitorRow",
+  "props": {
+   "pick": true,
+   "state": "up",
+   "name": "Nightly <backup>",
+   "slug": "nightly-backup",
+   "kind": "heartbeat",
+   "last": "3 h ago",
+   "next": "due in 21 h",
+   "tags": [
+    "backup"
+   ]
+  }
+ },
+ {
+  "name": "bulkbar",
+  "component": "BulkBar",
+  "props": {}
  },
  {
   "name": "monitorrow-new",
@@ -849,6 +911,65 @@
   }
  },
  {
+  "name": "incidentrow-note",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "acked",
+   "ackedBy": "j",
+   "note": "Database failover in progress <eta 15:00>",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-add",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "open",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-add-resolved",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "lasted 12 min",
+   "state": "resolved",
+   "resolved": "04:42",
+   "noteHref": "/o/w4j/p/homelab/incidents?note=01A"
+  }
+ },
+ {
+  "name": "incidentrow-note-form",
+  "component": "IncidentRow",
+  "props": {
+   "name": "Public API",
+   "slug": "api-health",
+   "reason": "503",
+   "opened": "14:07",
+   "duration": "open 4 min",
+   "state": "open",
+   "note": "Looking into it",
+   "noteHref": "x",
+   "noteAction": "/o/w4j/p/homelab/incidents/01A/note",
+   "noteCancel": "/o/w4j/p/homelab/incidents",
+   "noteExtra": "<input type=\"hidden\" name=\"_csrf\" value=\"t\">"
+  }
+ },
+ {
   "name": "settingsrow",
   "component": "SettingsRow",
   "props": {
@@ -960,6 +1081,25 @@
        "href": "/projects",
        "quiet": true,
        "meta": "<span class=\"vk-counts__none\">2</span>"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "menu-filter",
+  "component": "Menu",
+  "props": {
+   "filter": "Find a project",
+   "groups": [
+    {
+     "label": "w4j",
+     "role": "owner",
+     "items": [
+      {
+       "label": "homelab",
+       "href": "/o/w4j/p/homelab"
       }
      ]
     }

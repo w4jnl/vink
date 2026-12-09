@@ -729,9 +729,16 @@ type MenuGroup struct {
 }
 
 // Menu renders the popover panel of the switcher and user menus.
-func Menu(groups []MenuGroup) HTML {
+func Menu(groups []MenuGroup) HTML { return MenuFiltered("", groups) }
+
+// MenuFiltered is Menu with a field first that narrows the items as the
+// viewer types; filter is its placeholder, and empty means no field.
+func MenuFiltered(filter string, groups []MenuGroup) HTML {
 	var b strings.Builder
 	b.WriteString(`<div class="vk-menu">`)
+	if filter != "" {
+		b.WriteString(`<input class="vk-input vk-menu__filter" type="search" placeholder="` + esc(filter) + `" aria-label="` + esc(filter) + `" autocomplete="off">`)
+	}
 	for i, g := range groups {
 		if i > 0 {
 			b.WriteString(`<hr class="vk-menu__sep">`)
@@ -918,6 +925,13 @@ type IncidentRowProps struct {
 	Resolved  string
 	// AckHTML replaces the plain Ack button, for a form. Trusted.
 	AckHTML HTML
+	// Note is the line people wrote about the incident. NoteHref is the
+	// link that opens its form, for those who may write it. NoteAction
+	// set renders the form in place, with NoteCancel as the way out and
+	// NoteExtra (trusted, the CSRF field) inside it.
+	Note, NoteHref         string
+	NoteAction, NoteCancel string
+	NoteExtra              HTML
 }
 
 // IncidentRow renders one incident row.
@@ -947,6 +961,29 @@ func IncidentRow(p IncidentRowProps) HTML {
 		}
 	default:
 		act = "<span>resolved " + esc(p.Resolved) + "</span>"
+		if p.NoteHref != "" && p.Note == "" && p.NoteAction == "" {
+			act += `<a class="vk-link" href="` + esc(p.NoteHref) + `">add note</a>`
+		}
+	}
+	note := ""
+	switch {
+	case p.NoteAction != "":
+		cancel := p.NoteCancel
+		if cancel == "" {
+			cancel = "#"
+		}
+		note = `<form class="vk-irow__note vk-irow__note--form" method="post" action="` + esc(p.NoteAction) + `">` + string(p.NoteExtra) +
+			`<input class="vk-input" type="text" name="note" value="` + esc(p.Note) + `" maxlength="280" aria-label="Note" placeholder="What is going on, in a sentence" autocomplete="off" autofocus>` +
+			string(Button(ButtonProps{Label: "Save", Variant: "primary", Type: "submit"})) + string(Button(ButtonProps{Label: "Cancel", Href: cancel})) +
+			`<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>`
+	case p.Note != "":
+		note = `<div class="vk-irow__note"><span>` + esc(p.Note) + `</span>`
+		if p.NoteHref != "" {
+			note += `<a class="vk-link" href="` + esc(p.NoteHref) + `">Edit note</a>`
+		}
+		note += `</div>`
+	case p.NoteHref != "" && s != "resolved":
+		note = `<div class="vk-irow__note"><a class="vk-link" href="` + esc(p.NoteHref) + `">Add a note</a></div>`
 	}
 	href := p.Href
 	if href == "" {
@@ -965,7 +1002,7 @@ func IncidentRow(p IncidentRowProps) HTML {
 		`<span class="vk-irow__data" title="` + esc(p.Reason) + `">` + esc(p.Reason) + `</span>` +
 		`<span class="vk-irow__data" title="` + esc(p.OpenedAbs) + `">` + esc(p.Opened) + `</span>` +
 		`<span class="vk-irow__data` + live + `">` + esc(p.Duration) + `</span>` +
-		`<span class="vk-irow__act">` + act + `</span></div>`)
+		`<span class="vk-irow__act">` + act + `</span></div>` + note)
 }
 
 // Cell is one fixed-width cell of a settings row.
@@ -1068,6 +1105,56 @@ func PingURL(base, key, slug string) HTML {
 
 func f1(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
 
+// ChartPoint is one sample of a LatencyChart: X from 0 (the start of the
+// window) to 1 (now), Ms the response time.
+type ChartPoint struct {
+	X  float64
+	Ms float64
+}
+
+// LatencyChartProps: response time over a window as one line from zero.
+type LatencyChartProps struct {
+	Points []ChartPoint
+	Label  string   // for screen readers; "response time" when empty
+	Legend []string // three parts under the chart, or none
+}
+
+// LatencyChart renders the response-time line of a pull monitor.
+func LatencyChart(p LatencyChartProps) HTML {
+	const w, h = 960.0, 64.0
+	mx := 0.0
+	for _, q := range p.Points {
+		mx = max(mx, q.Ms)
+	}
+	xs := make([]string, len(p.Points))
+	xy := make([]string, len(p.Points))
+	for i, q := range p.Points {
+		rel := 0.0
+		if mx > 0 {
+			rel = q.Ms / mx
+		}
+		xs[i] = f1(q.X * w)
+		xy[i] = xs[i] + "," + f1(h-2-rel*(h-6))
+	}
+	label := p.Label
+	if label == "" {
+		label = "response time"
+	}
+	var b strings.Builder
+	b.WriteString(`<div><svg class="vk-chart" viewBox="0 0 960 64" preserveAspectRatio="none" role="img" aria-label="` + esc(label) + `">`)
+	if n := len(xy); n > 0 {
+		line := strings.Join(xy, " ")
+		b.WriteString(`<polygon points="` + xs[0] + `,64 ` + line + ` ` + xs[n-1] + `,64" fill="currentColor" fill-opacity="0.1"/>`)
+		b.WriteString(`<polyline points="` + line + `" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`)
+	}
+	b.WriteString(`</svg>`)
+	if len(p.Legend) == 3 {
+		b.WriteString(`<div class="vk-uptime__legend"><span>` + esc(p.Legend[0]) + `</span><span>` + esc(p.Legend[1]) + `</span><span>` + esc(p.Legend[2]) + `</span></div>`)
+	}
+	b.WriteString(`</div>`)
+	return HTML(b.String())
+}
+
 // Sparkline renders a 96x20 latency trend with the last point marked.
 func Sparkline(points []float64, state string) HTML {
 	const w, h = 96.0, 20.0
@@ -1115,6 +1202,9 @@ type MonitorRowProps struct {
 	Current bool
 	// Attrs are extra anchor attributes, for htmx.
 	Attrs string
+	// Pick renders the row for select mode: a label around a checkbox
+	// named slug, and no link.
+	Pick bool
 }
 
 // MonitorRow renders one list row.
@@ -1125,12 +1215,16 @@ func MonitorRow(p MonitorRowProps) HTML {
 		href = "#"
 	}
 	var b strings.Builder
-	b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
-	if p.Current {
-		b.WriteString(` aria-current="true"`)
+	if p.Pick {
+		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `"><span class="vk-row">`)
+	} else {
+		b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
+		if p.Current {
+			b.WriteString(` aria-current="true"`)
+		}
+		b.WriteString(p.Attrs)
+		b.WriteString(">")
 	}
-	b.WriteString(p.Attrs)
-	b.WriteString(">")
 	b.WriteString(string(Glyph(s, "vk-row__glyph")))
 	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span></span>`)
 	b.WriteString(string(KindIcon(p.Kind)))
@@ -1152,8 +1246,21 @@ func MonitorRow(p MonitorRowProps) HTML {
 	for _, t := range p.Tags {
 		b.WriteString(string(Tag(t)))
 	}
-	b.WriteString("</span></a>")
+	if p.Pick {
+		b.WriteString("</span></span></label>")
+	} else {
+		b.WriteString("</span></a>")
+	}
 	return HTML(b.String())
+}
+
+// BulkBar renders the actions over the monitor list in select mode.
+func BulkBar() HTML {
+	act := func(v, label string) string {
+		return `<button type="submit" class="vk-btn" name="action" value="` + v + `">` + label + `</button>`
+	}
+	return HTML(`<div class="vk-bulk"><label class="vk-check"><input type="checkbox" data-pick-all><span>All</span></label>` + act("pause", "Pause") + act("resume", "Resume") +
+		`<input class="vk-input vk-bulk__tag" type="text" name="tag" placeholder="tag" aria-label="Tag" autocomplete="off">` + act("tag-add", "Add tag") + act("tag-remove", "Remove tag") + `</div>`)
 }
 
 // UptimeBarProps is one uptime bar: a cell per period, oldest first.

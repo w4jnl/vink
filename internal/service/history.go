@@ -267,6 +267,25 @@ type LatencyPoint struct {
 	Ms int64
 }
 
+// MonitorLatenciesSince returns one monitor's latency samples since a
+// time, oldest first, for its response-time chart.
+func (s *Service) MonitorLatenciesSince(ctx context.Context, sc domain.Scope, m *domain.Monitor, since time.Time) ([]LatencyPoint, error) {
+	if err := requireProject(sc); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Read().ListMonitorLatenciesSince(ctx, db.ListMonitorLatenciesSinceParams{ProjectID: sc.ProjectID, MonitorID: m.ID, At: domain.Millis(since)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LatencyPoint, 0, len(rows))
+	for _, r := range rows {
+		if r.LatencyMs != nil {
+			out = append(out, LatencyPoint{At: domain.FromMillis(r.At), Ms: *r.LatencyMs})
+		}
+	}
+	return out, nil
+}
+
 // LatenciesSince returns every latency sample of the project since a
 // time, grouped by monitor id, oldest first. The list rows draw their
 // sparklines from it in one query.

@@ -1,8 +1,10 @@
-{{define "monitors-main"}}<div class="vk-main__head"><h1>Monitors</h1><span class="vk-muted vk-mono" data-down-count="{{.DownCount}}">{{.Total}}</span><span class="vk-main__actions">{{button (dict "Label" "Create monitor" "Variant" "primary" "Href" .NewPath "Attrs" (attrs "data-create" "1" "hx-get" .NewPath "hx-target" "#drawer" "hx-push-url" "true"))}}</span></div>
-<form class="vk-chips" method="get" action="{{.ProjectPath}}" hx-get="{{.ProjectPath}}?partial=main" hx-target="#monitors" hx-push-url="true">{{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}{{range .Chips}}{{chip .}}{{end}}</form>
-{{template "monitors-list" .}}{{end}}
+{{define "monitors-main"}}<div class="vk-main__head"><h1>Monitors</h1><span class="vk-muted vk-mono" data-down-count="{{.DownCount}}">{{.Total}}</span><span class="vk-main__actions">{{if .Select}}{{button (dict "Label" "Done" "Href" .DonePath)}}{{else}}{{if .CanSelect}}{{button (dict "Label" "Select" "Href" .SelectPath)}}{{end}}{{button (dict "Label" "Create monitor" "Variant" "primary" "Href" .NewPath "Attrs" (attrs "data-create" "1" "hx-get" .NewPath "hx-target" "#drawer" "hx-push-url" "true"))}}{{end}}</span></div>
+<form class="vk-chips" method="get" action="{{.ProjectPath}}" hx-get="{{.ProjectPath}}" hx-target="#monitors" hx-push-url="true">{{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}{{if .Select}}<input type="hidden" name="select" value="1">{{end}}{{range .Chips}}{{chip .}}{{end}}</form>
+{{if .Select}}{{with .Note}}{{notice .Tone .Title .Text ""}}{{end}}
+<form class="vk-swap" method="post" action="{{.BulkPath}}"><input type="hidden" name="_csrf" value="{{.CSRF}}">{{bulkbar}}
+{{template "monitors-list" .}}</form>{{else}}{{template "monitors-list" .}}{{end}}{{end}}
 
-{{define "monitors-list"}}<div class="vk-list" id="list" hx-get="{{.ListPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="outerHTML">{{if .Rows}}{{range .Rows}}{{monitorrow .}}{{end}}{{else if .Filtered}}<div class="vk-empty"><h3>No monitors match</h3><p>Clear the filter or search for something else.</p></div>{{else}}{{emptystate .PingBase .PingKey}}{{end}}</div>{{end}}
+{{define "monitors-list"}}<div class="vk-list" id="list"{{if not .Select}} hx-get="{{.ListPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="outerHTML"{{end}}>{{if .Rows}}{{range .Rows}}{{monitorrow .}}{{end}}{{else if .Filtered}}<div class="vk-empty"><h3>No monitors match</h3><p>Clear the filter or search for something else.</p></div>{{else}}{{emptystate .PingBase .PingKey}}{{end}}</div>{{end}}
 
 {{define "drawer"}}{{if .}}<div id="drawer-body" class="vk-swap" hx-get="{{.Path}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerHTML">
 <div class="vk-drawer__head"><h1 class="vk-drawer__title">{{.Name}} <span class="vk-row__slug">{{.Slug}}</span></h1>
@@ -12,7 +14,8 @@
 <form id="resume-form" class="vk-sr" method="post" action="{{.Path}}/resume" hx-post="{{.Path}}/resume" hx-target="#drawer"><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
 {{if .Pull}}<form id="check-form" class="vk-sr" method="post" action="{{.Path}}/check" hx-post="{{.Path}}/check" hx-target="#drawer"><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
 <section><h2>Target</h2><code class="vk-ping__url">{{.Target}}</code><p class="vk-field__hint vk-gap-2">{{.Summary}}</p></section>{{else}}<section><h2>Ping URL</h2>{{pingurl .PingBase .PingKey .Slug}}<p class="vk-field__hint vk-gap-2">{{.Summary}}</p></section>{{end}}
-<section><h2>Last 24 hours</h2>{{.Bar}}</section>
+<section><h2>Last 24 hours</h2>{{.Bar}}</section>{{if .Chart}}
+<section><h2>Response time</h2>{{.Chart}}</section>{{end}}
 <section><h2>Recent observations</h2>{{if .Observations}}{{range .Observations}}{{template "obs-row" .}}{{end}}{{else}}<p class="vk-field__hint">{{if .Pull}}No attempts yet. The first check runs within seconds.{{else}}No pings yet. The first request to the ping URL above starts the clock.{{end}}</p>{{end}}</section>
 <section><h2>Events</h2>{{if .Events}}{{range .Events}}<div class="vk-obs">{{glyph .State ""}}<span title="{{.Abs}}">{{.Ago}}</span><span>{{.Text}}</span><span></span></div>{{end}}{{else}}<p class="vk-field__hint">No state changes yet.</p>{{end}}</section>
 <section>{{disclosure "As YAML" "for vink.yaml and vink apply" (code .YAML true "Copy YAML" true) false}}</section>

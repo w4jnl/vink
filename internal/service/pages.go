@@ -406,7 +406,7 @@ func (s *Service) gatherProject(ctx context.Context, p *domain.StatusPage, pr *d
 	}
 	for _, r := range open {
 		if shown[r.MonitorID] {
-			out.Incidents = append(out.Incidents, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason}))
+			out.Incidents = append(out.Incidents, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason, r.Note}))
 		}
 	}
 	if days > 0 {
@@ -417,7 +417,7 @@ func (s *Service) gatherProject(ctx context.Context, p *domain.StatusPage, pr *d
 		}
 		for _, r := range recent {
 			if r.ResolvedAt != nil && shown[r.MonitorID] {
-				out.PastIncidents = append(out.PastIncidents, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason}))
+				out.PastIncidents = append(out.PastIncidents, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason, r.Note}))
 			}
 		}
 	}
