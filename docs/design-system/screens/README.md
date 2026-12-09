@@ -51,6 +51,7 @@ The people, hosts, keys and incidents in the screens are made up.
 - **Switch** posts the toggle at once (`hx-post`) and swaps the row; it never needs a Save.
 - **New API key**: the plaintext appears once, in the `Notice` above the create row, until the page is left.
 - **Top bar**: the Incidents count is open incidents (acked included) in the project and disappears at 0. The project switcher opens a menu of the user's projects; org admin lives there, sign-out in the user menu.
+- **Swap wrappers**: the screens are flat, but the live pages wrap what htmx replaces (a tab's body, the drawer's body, the history stream) in an element of its own. It carries `vk-swap` (`display: contents`), so the parent's gap still spaces its children as drawn. A form that only holds hidden inputs for a button elsewhere carries `vk-sr`, which takes it out of the flow.
 - **No inline styles**: the CSP (`style-src 'self'`) forbids them, so every layout piece is a `vk-*` class in `bundle.css`.
 
 ### Org settings, instance admin, agents
