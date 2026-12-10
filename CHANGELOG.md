@@ -10,6 +10,8 @@ updates this file first. Dates are the tag dates.
   (`--interval` changes that) until you press Ctrl-C. It redraws in place and follows the
   terminal's width; a refresh that fails keeps the last view and says why. This is a CLI-only
   change: it works against a 0.4.0 server.
+- `vink uptime --past` is now `--past-incidents`, which says what it counts; `--past-incidents 0`
+  leaves past incidents out. The old name still works and prints a notice.
 
 ## 0.4.0 (2026-12-10)
 

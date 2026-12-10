@@ -79,6 +79,9 @@ func newUptimeCmd(g *globals) *cobra.Command {
 			if days != 7 && days != 30 && days != 90 {
 				return cli.UserError("--days is 7, 30 or 90")
 			}
+			if cmd.Flags().Changed("past") {
+				fmt.Fprintln(cmd.ErrOrStderr(), "vink: --past is now --past-incidents")
+			}
 			if watch && f.asJSON {
 				return cli.UserError("--watch draws the view; leave out --json")
 			}
@@ -145,7 +148,10 @@ func newUptimeCmd(g *globals) *cobra.Command {
 	cmd.Flags().IntVar(&days, "days", 90, "the window: 7, 30 or 90 days")
 	cmd.Flags().StringArrayVar(&tags, "tag", nil, "only monitors with this tag; repeat for any of several")
 	cmd.Flags().IntVar(&width, "width", 0, "columns to draw in (default: the terminal's, or 80)")
-	cmd.Flags().IntVar(&past, "past", 10, "how many past incidents to list; 0 leaves them out")
+	cmd.Flags().IntVar(&past, "past-incidents", 10, "how many past incidents to list; 0 leaves them out")
+	// 0.4.0 called it --past; the old name still works
+	cmd.Flags().IntVar(&past, "past", 10, "")
+	_ = cmd.Flags().MarkHidden("past")
 	cmd.Flags().BoolVar(&watch, "watch", false, "keep the view on screen and refresh it until interrupted")
 	cmd.Flags().DurationVar(&interval, "interval", 30*time.Second, "how often --watch refreshes")
 	return cmd

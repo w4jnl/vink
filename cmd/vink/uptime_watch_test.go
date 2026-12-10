@@ -59,6 +59,12 @@ func TestCLIUptimeWatch(t *testing.T) {
 	if _, errs, code := e.run("", "uptime", "--watch", "--interval", "10ms"); code != 1 || !strings.Contains(errs, "at least 1s") {
 		t.Fatalf("--interval 10ms: %d %s", code, errs)
 	}
+	if out, _, code := e.run("", "uptime", "--past-incidents", "0"); code != 0 || !strings.Contains(out, "All systems operational") {
+		t.Fatalf("--past-incidents: %d %s", code, out)
+	}
+	if out, errs, code := e.run("", "uptime", "--past", "0"); code != 0 || !strings.Contains(out, "All systems operational") || !strings.Contains(errs, "--past is now --past-incidents") || strings.Contains(out, "--past") {
+		t.Fatalf("the old --past still works and points at the new name: %d %s %s", code, out, errs)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	var out, errb bytes.Buffer
@@ -84,9 +90,9 @@ func TestPrintUptimePastIncidents(t *testing.T) {
 		t.Fatalf("every past incident: %q", got)
 	}
 	if got := draw(1); !strings.Contains(got, "db-01") || strings.Contains(got, "Website") || !strings.Contains(got, "  and 4 earlier\n") {
-		t.Fatalf("--past 1 counts the rest: %q", got)
+		t.Fatalf("one, and the rest counted: %q", got)
 	}
 	if got := draw(0); strings.Contains(got, "Past incidents") || strings.Contains(got, "db-01") || strings.Contains(got, "earlier") {
-		t.Fatalf("--past 0 leaves them out: %q", got)
+		t.Fatalf("none leaves them out: %q", got)
 	}
 }
