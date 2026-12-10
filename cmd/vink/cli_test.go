@@ -562,7 +562,7 @@ func TestOrgExportAndApply(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "org: homelab") || !strings.Contains(out, "slug: prod") || !strings.Contains(out, "slug: web") {
 		t.Fatalf("export --org: %d %s %s", code, out, errs)
 	}
-	if _, errs, code := e.run("", "export"); code == 0 || !strings.Contains(errs, "org key may only export and apply") {
+	if _, errs, code := e.run("", "export"); code == 0 || !strings.Contains(errs, "an org key acts on the org") {
 		t.Fatalf("org key on a project export: %d %s", code, errs)
 	}
 	dir := t.TempDir()

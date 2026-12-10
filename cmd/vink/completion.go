@@ -31,6 +31,8 @@ func addCompletions(root *cobra.Command, g *globals) {
 		switch c.Name() {
 		case "get", "logs", "pause", "resume", "check", "ping", "run":
 			c.ValidArgsFunction = monitors
+		case "uptime":
+			c.ValidArgsFunction = completeFromServer(g, pageSlugs)
 		case "ack":
 			c.ValidArgsFunction = completeFromServer(g, openIncidents)
 		case "ls":

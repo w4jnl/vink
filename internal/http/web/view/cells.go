@@ -130,7 +130,8 @@ func UpPercent(now, createdAt time.Time, current domain.State, events []*domain.
 	if pct >= 100 {
 		return "100%"
 	}
-	return strconv.FormatFloat(pct, 'f', 2, 64) + "%"
+	// a moment of downtime must not round up to a full hundred
+	return strconv.FormatFloat(min(pct, 99.99), 'f', 2, 64) + "%"
 }
 
 // Buckets returns n buckets of step length, oldest first, ending at now.

@@ -799,7 +799,7 @@ func TestOrgKeys(t *testing.T) {
 		t.Fatalf("org key me: %d %s", me.code, me.body)
 	}
 	for _, p := range []string{"/monitors", "/channels", "/status", "/export"} {
-		if r := e.key(token, "GET", p, nil); r.code != 403 || !strings.Contains(string(r.body), "org key may only export and apply") {
+		if r := e.key(token, "GET", p, nil); r.code != 403 || !strings.Contains(string(r.body), "an org key acts on the org") {
 			t.Fatalf("org key on %s: %d %s", p, r.code, r.body)
 		}
 	}

@@ -137,8 +137,8 @@ type Membership struct {
 // returned once, on creation.
 type APIKey struct {
 	ID string
-	// ProjectID is empty for an org key, which may only export and
-	// apply the org's projects.
+	// ProjectID is empty for an org key, which reads across the
+	// org's projects and exports and applies them.
 	ProjectID  string
 	OrgID      string
 	Name       string

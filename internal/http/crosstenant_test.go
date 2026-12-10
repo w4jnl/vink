@@ -310,6 +310,55 @@ func TestCrossTenantIsolation(t *testing.T) {
 		}
 	}
 
+	// reads across an org's projects: B's session and B's org keys read
+	// beta and never alpha; project and admin keys are refused
+	readChecked := 0
+	for _, route := range spec.OrgReadRoutes {
+		_, path, _ := strings.Cut(route, " ")
+		for _, c := range []struct {
+			name string
+			org  string
+			key  string
+			want int
+		}{
+			{"own org, session", "beta", "", 200},
+			{"own org, org rw key", "beta", b.orgRW, 200},
+			{"own org, org ro key", "beta", b.orgRO, 200},
+			{"A's org, session", "alpha", "", 404},
+			{"A's org, org rw key", "alpha", b.orgRW, 404},
+			{"A's org, org ro key", "alpha", b.orgRO, 404},
+			{"own org, project key", "beta", b.rw, 403},
+			{"A's org, project key", "alpha", b.ro, 403},
+			{"admin key", "alpha", adminRW, 403},
+		} {
+			t.Run(c.name+" "+route, func(t *testing.T) {
+				req := httptest.NewRequest("GET", "/api/v1/orgs/"+c.org+path, nil)
+				if c.key != "" {
+					req.Header.Set("Authorization", "Bearer "+c.key)
+				} else {
+					req.AddCookie(b.cookie)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				readChecked++
+				if rec.Code != c.want {
+					t.Fatalf("%d %s", rec.Code, rec.Body.String())
+				}
+				for _, leak := range []string{a.monitor, a.incident, a.page, a.orgPage, `"alpha"`} {
+					if bytes.Contains(rec.Body.Bytes(), []byte(leak)) {
+						t.Fatalf("leaks A's %s: %s", leak, rec.Body.String())
+					}
+				}
+				if c.want == 200 && path != "/pages" && !bytes.Contains(rec.Body.Bytes(), []byte(`"beta"`)) {
+					t.Fatalf("B's own org is missing: %s", rec.Body.String())
+				}
+			})
+		}
+	}
+	if readChecked < 27 {
+		t.Fatalf("only %d org read checks ran", readChecked)
+	}
+
 	// pings: A's key cannot reach B's monitor slug in B's project
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/ping/"+pingKey(t, svc, "alpha")+"/alpha-job", nil))

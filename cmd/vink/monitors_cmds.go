@@ -15,28 +15,30 @@ import (
 
 func newLsCmd(g *globals) *cobra.Command {
 	f := &clientFlags{g: g}
+	w := &wideFlags{}
 	var tag, state string
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List monitors",
+		Long:  "Lists the monitors the key reads: a project key its project's, an org key those of every project of its org, an instance admin key those of every org.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, _, _, p, err := f.connect(cmd)
 			if err != nil {
 				return err
 			}
-			q := url.Values{}
+			r, q, err := w.resolve(cmd, c)
+			if err != nil {
+				return err
+			}
 			if tag != "" {
 				q.Set("tag", tag)
 			}
 			if state != "" {
 				q.Set("state", state)
 			}
-			path := "/monitors?limit=200"
-			if len(q) > 0 {
-				path += "&" + q.Encode()
-			}
-			items, raw, err := listAll[monitor](cmd.Context(), c, path)
+			q.Set("limit", "200")
+			items, raw, err := listAll[monitor](cmd.Context(), c, withQuery(r.base()+"/monitors", q))
 			if err != nil {
 				return err
 			}
@@ -54,17 +56,32 @@ func newLsCmd(g *globals) *cobra.Command {
 				case m.ExpectedAt != nil:
 					next = timefmt.In(*m.ExpectedAt, now)
 				}
-				rows = append(rows, []string{m.Slug, m.Kind, p.State(m.State), timefmt.Span(now.Sub(m.StateSince)), next, fmtTime(m.LastObsAt, now, timefmt.Ago), strings.Join(m.Tags, ",")})
+				row := []string{m.Slug, m.Kind, p.State(m.State), timefmt.Span(now.Sub(m.StateSince)), next, fmtTime(m.LastObsAt, now, timefmt.Ago), strings.Join(m.Tags, ",")}
+				switch r.Kind {
+				case reachOrg:
+					row = append([]string{m.Project}, row...)
+				case reachAdmin:
+					row = append([]string{m.Org, m.Project}, row...)
+				}
+				rows = append(rows, row)
 			}
 			if len(rows) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "no monitors")
 				return nil
 			}
-			p.Table([]string{"SLUG", "KIND", "STATE", "SINCE", "NEXT DUE", "LAST PING", "TAGS"}, rows)
+			header := []string{"SLUG", "KIND", "STATE", "SINCE", "NEXT DUE", "LAST PING", "TAGS"}
+			switch r.Kind {
+			case reachOrg:
+				header = append([]string{"PROJECT"}, header...)
+			case reachAdmin:
+				header = append([]string{"ORG", "PROJECT"}, header...)
+			}
+			p.Table(header, rows)
 			return nil
 		},
 	}
 	f.add(cmd, true)
+	w.add(cmd)
 	cmd.Flags().StringVar(&tag, "tag", "", "only monitors with this tag")
 	cmd.Flags().StringVar(&state, "state", "", "only monitors in this state")
 	return cmd
@@ -311,26 +328,35 @@ type statusPayload struct {
 	Total         int            `json:"total"`
 	OpenIncidents []struct {
 		ID       string    `json:"id"`
+		Org      string    `json:"org"`
+		Project  string    `json:"project"`
 		Monitor  string    `json:"monitor"`
 		OpenedAt time.Time `json:"opened_at"`
 		AckedBy  string    `json:"acked_by"`
 	} `json:"open_incidents"`
-	OldestLate *time.Time `json:"oldest_late_since"`
+	OldestLate *time.Time        `json:"oldest_late_since"`
+	Projects   []projectOverview `json:"projects"`
 }
 
 func newStatusCmd(g *globals) *cobra.Command {
 	f := &clientFlags{g: g}
+	w := &wideFlags{}
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Project summary; exits 3 when any monitor is down",
+		Short: "Summary of what the key reads; exits 3 when any monitor is down",
+		Long:  "Counts the monitors by state and lists the open incidents: of the project for a project key, across every project of the org for an org key, across every org for an instance admin key. vink projects breaks the counts down by project.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, _, _, p, err := f.connect(cmd)
 			if err != nil {
 				return err
 			}
+			r, q, err := w.resolve(cmd, c)
+			if err != nil {
+				return err
+			}
 			var st statusPayload
-			raw, err := c.DoRaw(cmd.Context(), "GET", "/status", nil, &st)
+			raw, err := c.DoRaw(cmd.Context(), "GET", withQuery(r.base()+"/status", q), nil, &st)
 			if err != nil {
 				return err
 			}
@@ -338,7 +364,11 @@ func newStatusCmd(g *globals) *cobra.Command {
 			if f.asJSON {
 				p.JSON(raw)
 			} else if !f.quiet {
-				parts := []string{fmt.Sprintf("%d monitors", st.Total)}
+				var parts []string
+				if r.wide() {
+					parts = append(parts, plural(len(st.Projects), "project", "projects"))
+				}
+				parts = append(parts, fmt.Sprintf("%d monitors", st.Total))
 				for _, s := range []string{"up", "late", "down", "paused", "new"} {
 					if n := st.Counts[s]; n > 0 {
 						parts = append(parts, p.State(s)+" "+strconv.Itoa(n))
@@ -351,7 +381,11 @@ func newStatusCmd(g *globals) *cobra.Command {
 					if inc.AckedBy != "" {
 						acked = "  acked by " + inc.AckedBy
 					}
-					fmt.Fprintf(cmd.OutOrStdout(), "  %s %s down for %s%s  (%s)\n", p.State("down"), inc.Monitor, timefmt.Span(now.Sub(inc.OpenedAt)), acked, inc.ID)
+					name := inc.Monitor
+					if r.wide() {
+						name = r.where(inc.Org, inc.Project) + "/" + inc.Monitor
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "  %s %s down for %s%s  (%s)\n", p.State("down"), name, timefmt.Span(now.Sub(inc.OpenedAt)), acked, inc.ID)
 				}
 			}
 			if down {
@@ -361,5 +395,6 @@ func newStatusCmd(g *globals) *cobra.Command {
 		},
 	}
 	f.add(cmd, true)
+	w.add(cmd)
 	return cmd
 }

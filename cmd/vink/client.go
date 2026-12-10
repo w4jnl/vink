@@ -87,6 +87,9 @@ func listAll[T any](ctx context.Context, c *cli.Client, path string) ([]T, []byt
 
 // monitor is the API's monitor representation, as the CLI reads it.
 type monitor struct {
+	// Org and Project are set in a read across projects.
+	Org        string     `json:"org"`
+	Project    string     `json:"project"`
 	Slug       string     `json:"slug"`
 	Name       string     `json:"name"`
 	Kind       string     `json:"kind"`

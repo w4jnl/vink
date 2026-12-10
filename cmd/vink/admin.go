@@ -370,10 +370,10 @@ func newAdminOrgCmd(f *adminFlags) *cobra.Command {
 	return cmd
 }
 
-// newAdminOrgKeyCmd manages org keys: API keys that export and apply
+// newAdminOrgKeyCmd manages org keys: API keys that read, export and apply
 // every project of an org, for GitOps from a workstation.
 func newAdminOrgKeyCmd(f *adminFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "key", Short: "Manage org keys, which export and apply every project of an org"}
+	cmd := &cobra.Command{Use: "key", Short: "Manage org keys, which read, export and apply every project of an org"}
 	var orgSlug string
 	cmd.PersistentFlags().StringVar(&orgSlug, "org", "", "org slug (required)")
 	_ = cmd.MarkPersistentFlagRequired("org")
@@ -398,7 +398,7 @@ func newAdminOrgKeyCmd(f *adminFlags) *cobra.Command {
 		},
 	}
 	create.Flags().StringVar(&name, "name", "", "a name for the key (default: org key)")
-	create.Flags().StringVar(&access, "access", "ro", "ro exports; rw exports with secrets and applies")
+	create.Flags().StringVar(&access, "access", "ro", "ro reads every project of the org and exports; rw also exports with secrets and applies")
 	create.Flags().BoolVar(&asJSON, "json", false, "print as JSON")
 	var lsJSON bool
 	ls := &cobra.Command{

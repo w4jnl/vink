@@ -24,8 +24,8 @@ provider. What an attacker can reach, and what stands in the way:
   against SSRF from a monitor or channel someone with a member role creates.
 - **Channel secrets** (tokens, passwords, webhook headers) are encrypted at rest under
   `secrets.key_file`; the API returns them as `***`.
-- **API keys** are per project, `ro` or `rw`, shown once and stored hashed; **org keys** act on
-  export and apply only. **Agent tokens** are shown once and stored hashed; an agent only ever
+- **API keys** are per project, `ro` or `rw`, shown once and stored hashed; **org keys** read
+  across their org's projects and export and apply them, and act on no single project. **Agent tokens** are shown once and stored hashed; an agent only ever
   dials out.
 - **Public status pages** carry no session and no script; a page can take a password.
 

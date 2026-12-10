@@ -4,6 +4,21 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## Unreleased
+
+- **The CLI reads as wide as its key.** `vink ls` and `vink status` used to answer 403 for an org
+  key. They now cover every project of the org with an org key, and every org with an instance
+  admin key; `--project` and `--org` narrow them. `vink projects` lists each project with its
+  monitors by state, as the web UI's projects page does.
+- **Status pages in the terminal.** `vink uptime` draws a bar per monitor for the last 7, 30 or
+  90 days, with its share of time up and the open and past incidents. Give it a status page's
+  slug to see that page as it is set; `vink pages` lists the slugs.
+- **API.** New read routes: `GET /api/v1/uptime`, and across projects
+  `/api/v1/orgs/{org}/projects`, `/monitors`, `/status`, `/uptime` and `/pages`, with the same
+  five under `/api/v1/admin` for instance admins. An org key may now call the org's read routes
+  as well as export and apply; it still changes nothing except through apply.
+- An uptime just short of 100% no longer rounds up to "100.00%".
+
 ## 0.3.0 (2026-12-09)
 
 - **Incident notes.** People who may ack can write one line on an incident, open or resolved, up

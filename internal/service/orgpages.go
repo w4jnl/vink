@@ -180,3 +180,13 @@ func (s *Service) pageSnapshotIn(ctx context.Context, q *db.Queries, p *domain.S
 	}
 	return pageSnapshot(p, slugs)
 }
+
+// OrgStatusPagesInReach lists the org's own pages for anyone who reads
+// the org: a member of any role, or the org's key. Managing them stays
+// with ListOrgStatusPages and the org's admins.
+func (s *Service) OrgStatusPagesInReach(ctx context.Context, sc domain.Scope) ([]*domain.StatusPage, error) {
+	if sc.OrgID == "" {
+		return nil, domain.ErrForbidden
+	}
+	return s.listOrgPagesForFile(ctx, sc)
+}

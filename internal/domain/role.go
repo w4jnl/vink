@@ -76,7 +76,8 @@ type Scope struct {
 func (s Scope) IsKey() bool { return s.KeyID != "" }
 
 // IsOrgKey reports whether the caller is an org key: an API key bound to
-// the org and no project, allowed to export and apply the org's projects.
+// the org and no project, allowed to read across the org's projects and to
+// export and apply them.
 func (s Scope) IsOrgKey() bool { return s.KeyID != "" && s.ProjectID == "" && !s.InstanceKey }
 
 // IsAdminKey reports whether the caller is an instance admin API key.

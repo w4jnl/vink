@@ -31,6 +31,7 @@ func TestUpPercentWeighsTimeNotCells(t *testing.T) {
 		{"a minute late every hour", created, domain.StateUp, flaps, "98.33%"},
 		{"down for six hours", created, domain.StateUp, []*domain.Event{ev(now.Add(-8*time.Hour), domain.StateUp, domain.StateDown), ev(now.Add(-2*time.Hour), domain.StateDown, domain.StateUp)}, "75.00%"},
 		{"created an hour ago, half of it down", now.Add(-time.Hour), domain.StateDown, []*domain.Event{ev(now.Add(-30*time.Minute), domain.StateUp, domain.StateDown)}, "50.00%"},
+		{"down for a second is not a hundred", created, domain.StateUp, []*domain.Event{ev(now.Add(-time.Hour), domain.StateUp, domain.StateDown), ev(now.Add(-time.Hour+time.Second), domain.StateDown, domain.StateUp)}, "99.99%"},
 		{"new since creation", created, domain.StateNew, nil, "no data"},
 		{"not yet created", now.Add(time.Hour), domain.StateNew, nil, "no data"},
 	}

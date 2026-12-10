@@ -307,7 +307,7 @@ admin › API keys or with `vink admin key create`).
 | `vink serve` | runs the server: migrations, scheduler, dispatcher and HTTP; `--print-config` shows the effective config |
 | `vink agent --server … --token …` | runs a probe agent that connects out to the server |
 | `vink admin init --org <slug> --user <name> --password-stdin` | bootstraps an empty database: instance admin, first org, first project, rw API key |
-| `vink admin org create\|ls` · `org key create\|ls\|revoke` | orgs and org keys (export and apply for a whole org) |
+| `vink admin org create\|ls` · `org key create\|ls\|revoke` | orgs and org keys (read, export and apply for a whole org) |
 | `vink admin user ls\|create\|promote\|demote\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
 | `vink admin key create\|ls\|revoke` | instance admin keys for `vink admin` through a context; `create` runs on the server host |
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
@@ -315,6 +315,8 @@ admin › API keys or with `vink admin key create`).
 | `vink migrate up\|down\|status\|new\|dump` | migrations; `dump` writes `db/schema.sql` |
 | `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope |
 | `vink ls [--tag] [--state]` · `get <slug>` · `logs <slug> [-n] [--follow]` | monitors, one monitor with its last ten events, observations |
+| `vink projects` | each project the key reads, with its monitors by state and its open incidents |
+| `vink uptime [status page] [--days 7\|30\|90] [--tag]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `pages` lists the slugs |
 | `vink pause\|resume\|check <slug>` · `ack <incident id>` | actions |
 | `vink ping <slug> [--start] [--fail] [--exit N] [--log] [--msg …]` | a ping with the project's ping key: `VINK_PING_KEY` and `VINK_PING_URL` on a job host, no API key needed, or looked up through the context's read-write key |
 | `vink run <slug> -- <command…>` | a start ping, the command, a finish ping with its exit code and output tail; finds the ping key as `vink ping` does |
@@ -323,6 +325,11 @@ admin › API keys or with `vink admin key create`).
 | `vink import healthchecks\|kuma -f <file> [--apply]` | converts another monitor's export into an apply file |
 | `vink completion bash\|zsh\|fish\|powershell` | shell completion; monitor slugs, incidents, tags and contexts complete from the server |
 | `vink version` | build version, commit and Go version |
+
+`ls`, `status`, `projects`, `uptime` and `pages` read as wide as the context's key reaches: a
+project key reads its project, an org key every project of its org, and an instance admin key
+every org. `--project` and `--org` narrow a wider read. The other commands act on one project
+and take a project key.
 
 `--json` is on every read command; `-d` turns on debug logging with colour.
 
