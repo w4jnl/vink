@@ -4,7 +4,7 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
-## Unreleased
+## 0.4.0 (2026-12-10)
 
 - **The CLI reads as wide as its key.** `vink ls` and `vink status` used to answer 403 for an org
   key. They now cover every project of the org with an org key, and every org with an instance
