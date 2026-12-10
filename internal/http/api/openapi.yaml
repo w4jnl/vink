@@ -352,12 +352,35 @@ components:
         oldest_late_since: {type: [string, "null"], format: date-time}
         monitors: {type: array, items: {type: object}}
         generated_at: {type: string, format: date-time}
+    ProjectOverview:
+      type: object
+      description: One project in a read across projects.
+      properties:
+        org: {type: string, description: org slug}
+        project: {type: string, description: project slug}
+        name: {type: string}
+        timezone: {type: string}
+        counts: {type: object, additionalProperties: {type: integer}}
+        total: {type: integer}
+        open_incidents: {type: integer}
+    WideStatus:
+      type: object
+      description: The summary across projects. Each open incident carries org and project.
+      properties:
+        counts: {type: object, additionalProperties: {type: integer}}
+        total: {type: integer}
+        open_incidents: {type: array, items: {$ref: "#/components/schemas/Incident"}}
+        oldest_late_since: {type: [string, "null"], format: date-time}
+        projects: {type: array, items: {$ref: "#/components/schemas/ProjectOverview"}}
+        generated_at: {type: string, format: date-time}
   parameters:
     slug: {name: slug, in: path, required: true, schema: {type: string}}
     id: {name: id, in: path, required: true, schema: {type: string}}
     org: {name: org, in: path, required: true, schema: {type: string}, description: org slug}
     name: {name: name, in: path, required: true, schema: {type: string}, description: agent name}
     user: {name: user, in: path, required: true, schema: {type: string}, description: sign-in name (subject)}
+    projectFilter: {name: project, in: query, schema: {type: string}, description: Only this project, by slug.}
+    orgFilter: {name: org, in: query, schema: {type: string}, description: Only this org, by slug.}
     limit: {name: limit, in: query, schema: {type: integer, maximum: 200, default: 50}}
     cursor: {name: cursor, in: query, schema: {type: string}, description: Opaque; take next_cursor from the previous page.}
 paths:
@@ -528,6 +551,50 @@ paths:
       summary: Every project of the org as one apply YAML (org key or an org admin's session)
       parameters: [{name: secrets, in: query, schema: {type: string, enum: ["1"]}, description: include channel secrets; needs an rw key}]
       responses: {"200": {description: application/yaml.}, "403": {description: A project key, or secrets asked for without write access.}}
+  /orgs/{org}/projects:
+    parameters: [{$ref: "#/components/parameters/org"}]
+    get:
+      summary: Every project of the org with its monitors by state (org key, or a session with any role in the org)
+      parameters: [{$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: "{items: [ProjectOverview]}, by name.", content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/ProjectOverview"}}}}}}}, "403": {description: A project key or an admin key.}, "404": {description: "Another org, or no such project."}}
+  /orgs/{org}/monitors:
+    parameters: [{$ref: "#/components/parameters/org"}]
+    get:
+      summary: The monitors of every project of the org, by project and name, in one page (org key, or a session with any role in the org)
+      parameters:
+        - $ref: "#/components/parameters/projectFilter"
+        - {name: tag, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      responses: {"200": {description: "{items: [Monitor]}, each with org and project; next_cursor is always null."}}
+  /orgs/{org}/status:
+    parameters: [{$ref: "#/components/parameters/org"}]
+    get:
+      summary: Summary across the org's projects (org key, or a session with any role in the org)
+      parameters: [{$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: Summary., content: {application/json: {schema: {$ref: "#/components/schemas/WideStatus"}}}}}
+  /admin/projects:
+    get:
+      summary: Every project of every org with its monitors by state (instance admin key or session)
+      parameters: [{$ref: "#/components/parameters/orgFilter"}, {$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: "{items: [ProjectOverview]}, by org and name."}, "404": {description: No such org or project.}}
+  /admin/monitors:
+    get:
+      summary: The monitors of every org, by org, project and name, in one page; ping URLs are left out (instance admin key or session)
+      parameters:
+        - $ref: "#/components/parameters/orgFilter"
+        - $ref: "#/components/parameters/projectFilter"
+        - {name: tag, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      responses: {"200": {description: "{items: [Monitor]}, each with org and project."}}
+  /admin/status:
+    get:
+      summary: Summary across every org (instance admin key or session)
+      parameters: [{$ref: "#/components/parameters/orgFilter"}, {$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: Summary., content: {application/json: {schema: {$ref: "#/components/schemas/WideStatus"}}}}}
   /admin/orgs:
     get:
       summary: Every org, with projects, monitors, agents, owners and quotas

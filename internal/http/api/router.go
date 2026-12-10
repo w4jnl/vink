@@ -36,6 +36,9 @@ type API struct {
 	Routes []string
 	// OrgRoutes are the org-level routes, mounted under /orgs/{org} for sessions only.
 	OrgRoutes []string
+	// OrgReadRoutes are the reads across an org's projects, mounted under
+	// /orgs/{org} for org keys and for sessions with any role there.
+	OrgReadRoutes []string
 	// AdminRoutes are the instance admin routes, mounted under /admin.
 	AdminRoutes []string
 }
@@ -48,6 +51,7 @@ const (
 	modeMe                       // a session on /me
 	modeOrg                      // a session on /orgs/{org}, org admins and owners
 	modeAdmin                    // an instance admin key, or an instance admin's session, on /admin
+	modeOrgRead                  // a read across the org's projects: an org key, or a session with any role in the org
 )
 
 // New builds the API.
@@ -127,6 +131,7 @@ func (a *API) Mount(mux *http.ServeMux) {
 	a.registerOrg(mux, "DELETE", "/agents/{name}", a.deleteAgent, false)
 	a.registerOrg(mux, "PUT", "/apply", a.applyOrg, true)
 	a.registerOrg(mux, "GET", "/export", a.exportOrg, true)
+	a.mountWide(mux)
 	a.mountAdmin(mux)
 	mux.HandleFunc("GET "+Prefix+"/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
@@ -160,6 +165,14 @@ func (a *API) register(mux *http.ServeMux, method, path string, h handlerFunc, m
 func (a *API) registerOrg(mux *http.ServeMux, method, path string, h handlerFunc, orgKeys bool) {
 	a.OrgRoutes = append(a.OrgRoutes, method+" "+path)
 	mux.Handle(method+" "+Prefix+"/orgs/{org}"+path, a.wrap(h, modeOrg, true, orgKeys))
+}
+
+// registerOrgRead mounts a read across the org's projects under
+// /orgs/{org}: for the org's own keys, and for sessions with any role in
+// the org. Project keys and admin keys are refused.
+func (a *API) registerOrgRead(mux *http.ServeMux, path string, h handlerFunc) {
+	a.OrgReadRoutes = append(a.OrgReadRoutes, "GET "+path)
+	mux.Handle("GET "+Prefix+"/orgs/{org}"+path, a.wrap(h, modeOrgRead, true, true))
 }
 
 // registerAdmin mounts an instance admin route under /admin. Instance
@@ -220,8 +233,8 @@ func (a *API) wrap(h handlerFunc, mode scopeMode, sessionPath, orgKeys bool) htt
 					return
 				}
 				sc = domain.Scope{UserID: principal.User.ID, InstanceAdmin: true, Role: domain.RoleOwner, Actor: "user:" + principal.User.Subject}
-			case mode == modeOrg:
-				sc, err = a.orgScope(r, principal)
+			case mode == modeOrg, mode == modeOrgRead:
+				sc, err = a.orgScope(r, principal, mode == modeOrg)
 				if err != nil {
 					writeError(w, r, a.log, err)
 					return
@@ -260,8 +273,9 @@ func (a *API) wrap(h handlerFunc, mode scopeMode, sessionPath, orgKeys bool) htt
 
 // keyAllowed says whether an API key may call this route: an instance
 // admin key acts on /admin and /me only; a project key acts as its
-// project and never for the org; an org key may see /me and the org
-// routes marked for it, on its own org only, and nothing else.
+// project and never for the org; an org key may see /me, the reads
+// across its org's projects and the org routes marked for it (export
+// and apply), on its own org only, and nothing else.
 func (a *API) keyAllowed(r *http.Request, sc domain.Scope, mode scopeMode, orgKeys bool) error {
 	if sc.IsAdminKey() {
 		if mode == modeAdmin || mode == modeMe {
@@ -273,7 +287,7 @@ func (a *API) keyAllowed(r *http.Request, sc domain.Scope, mode scopeMode, orgKe
 		return fmt.Errorf("%w: %s/admin takes an instance admin key (vka_…) or an instance admin's session", domain.ErrForbidden, Prefix)
 	}
 	if !sc.IsOrgKey() {
-		if mode == modeOrg {
+		if mode == modeOrg || mode == modeOrgRead {
 			return errors.Join(domain.ErrForbidden, errors.New("a project key acts as its project; org routes take a session or an org key"))
 		}
 		return nil
@@ -281,23 +295,24 @@ func (a *API) keyAllowed(r *http.Request, sc domain.Scope, mode scopeMode, orgKe
 	switch mode {
 	case modeMe:
 		return nil
-	case modeOrg:
+	case modeOrg, modeOrgRead:
 		org, err := a.svc.OrgBySlug(r.Context(), r.PathValue("org"))
 		if err != nil || org.ID != sc.OrgID {
 			return domain.NotFound("org")
 		}
 		if !orgKeys {
-			return errors.Join(domain.ErrForbidden, errors.New("an org key may only export and apply the org"))
+			return errors.Join(domain.ErrForbidden, errors.New("an org key reads across the org's projects and exports and applies the org; this route takes a session"))
 		}
 		return nil
 	default:
-		return errors.Join(domain.ErrForbidden, errors.New("an org key may only export and apply the org; use a project key"))
+		return errors.Join(domain.ErrForbidden, fmt.Errorf("an org key acts on the org, under %s/orgs/{org}; use a project key here", Prefix))
 	}
 }
 
 // orgScope resolves the org from the path for a principal; a principal
-// without a role there gets a 404, one without the admin role a 403.
-func (a *API) orgScope(r *http.Request, p *auth.Principal) (domain.Scope, error) {
+// without a role there gets a 404 and, where admin is asked for, one
+// without the admin role a 403.
+func (a *API) orgScope(r *http.Request, p *auth.Principal, admin bool) (domain.Scope, error) {
 	org, err := a.svc.OrgBySlug(r.Context(), r.PathValue("org"))
 	if err != nil {
 		return domain.Scope{}, domain.NotFound("org")
@@ -306,7 +321,7 @@ func (a *API) orgScope(r *http.Request, p *auth.Principal) (domain.Scope, error)
 	if err != nil {
 		return domain.Scope{}, err
 	}
-	if !sc.InstanceAdmin && !sc.CanAdminOrg() {
+	if admin && !sc.InstanceAdmin && !sc.CanAdminOrg() {
 		return domain.Scope{}, domain.ErrForbidden
 	}
 	return sc, nil

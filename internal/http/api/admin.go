@@ -34,6 +34,10 @@ func (a *API) mountAdmin(mux *http.ServeMux) {
 	a.registerAdmin(mux, "DELETE", "/users/{user}/orgs/{org}", a.adminUngrant)
 	a.registerAdmin(mux, "GET", "/keys", a.listAdminKeys)
 	a.registerAdmin(mux, "DELETE", "/keys/{id}", a.revokeAdminKey)
+	// reads across every org, as the org-level ones in wide.go
+	a.registerAdmin(mux, "GET", "/projects", a.wideProjects(a.adminTargets))
+	a.registerAdmin(mux, "GET", "/monitors", a.wideMonitors(a.adminTargets))
+	a.registerAdmin(mux, "GET", "/status", a.wideStatus(a.adminTargets))
 }
 
 // direct runs admin actions as the request's caller.
