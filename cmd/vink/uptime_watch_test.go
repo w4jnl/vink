@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/w4jnl/vink/internal/cli"
 )
 
 func TestWatchUptimeRedrawsAndSurvivesAFailedRefresh(t *testing.T) {
@@ -63,5 +65,28 @@ func TestCLIUptimeWatch(t *testing.T) {
 	code := run(ctx, []string{"--color", "never", "uptime", "--watch", "--interval", "1s", "--width", "100"}, strings.NewReader(""), &out, &errb)
 	if code != 0 || strings.Count(out.String(), "Prod  ·  ● All systems operational") != 2 {
 		t.Fatalf("two views in a second and a half: %d %q %s", code, out.String(), errb.String())
+	}
+}
+
+func TestPrintUptimePastIncidents(t *testing.T) {
+	at := time.Date(2026, 12, 9, 14, 40, 0, 0, time.UTC)
+	end := at.Add(4 * time.Minute)
+	v := uptimeView{Title: "Prod", State: "up", Days: 90, Timezone: "UTC", Project: "prod", GeneratedAt: at.Add(time.Hour), PastMore: 2}
+	for _, name := range []string{"db-01", "Website", "api"} {
+		v.PastIncidents = append(v.PastIncidents, uptimeIncident{MonitorName: name, OpenedAt: at, ResolvedAt: &end})
+	}
+	draw := func(past int) string {
+		var out bytes.Buffer
+		printUptime(&out, &cli.Printer{Out: &out}, v, 100, past)
+		return out.String()
+	}
+	if got := draw(10); !strings.Contains(got, "\nPast incidents\n  db-01    9 Dec 14:40 · 4 min\n") || !strings.Contains(got, "  and 2 earlier\n") {
+		t.Fatalf("every past incident: %q", got)
+	}
+	if got := draw(1); !strings.Contains(got, "db-01") || strings.Contains(got, "Website") || !strings.Contains(got, "  and 4 earlier\n") {
+		t.Fatalf("--past 1 counts the rest: %q", got)
+	}
+	if got := draw(0); strings.Contains(got, "Past incidents") || strings.Contains(got, "db-01") || strings.Contains(got, "earlier") {
+		t.Fatalf("--past 0 leaves them out: %q", got)
 	}
 }

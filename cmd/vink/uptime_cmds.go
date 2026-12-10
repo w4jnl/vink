@@ -145,7 +145,7 @@ func newUptimeCmd(g *globals) *cobra.Command {
 	cmd.Flags().IntVar(&days, "days", 90, "the window: 7, 30 or 90 days")
 	cmd.Flags().StringArrayVar(&tags, "tag", nil, "only monitors with this tag; repeat for any of several")
 	cmd.Flags().IntVar(&width, "width", 0, "columns to draw in (default: the terminal's, or 80)")
-	cmd.Flags().IntVar(&past, "past", 10, "how many past incidents to list")
+	cmd.Flags().IntVar(&past, "past", 10, "how many past incidents to list; 0 leaves them out")
 	cmd.Flags().BoolVar(&watch, "watch", false, "keep the view on screen and refresh it until interrupted")
 	cmd.Flags().DurationVar(&interval, "interval", 30*time.Second, "how often --watch refreshes")
 	return cmd
