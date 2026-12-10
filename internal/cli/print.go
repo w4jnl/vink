@@ -41,6 +41,18 @@ func (p *Printer) State(s string) string {
 	return text
 }
 
+// Glyph renders a state's glyph alone, coloured when enabled.
+func (p *Printer) Glyph(s string) string {
+	g, ok := glyphs[s]
+	if !ok {
+		g = "?"
+	}
+	if c, ok := stateColors[s]; ok && p.Color {
+		return c.Sprint(g)
+	}
+	return g
+}
+
 // Table prints aligned columns.
 func (p *Printer) Table(header []string, rows [][]string) {
 	tw := tabwriter.NewWriter(p.Out, 0, 4, 2, ' ', 0)

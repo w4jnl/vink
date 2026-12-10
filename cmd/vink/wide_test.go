@@ -140,3 +140,87 @@ func TestCLIProjectKeyStaysInItsProject(t *testing.T) {
 		t.Fatalf("status: %d %s", code, out)
 	}
 }
+
+func TestCLIUptimeAndPages(t *testing.T) {
+	e, orgKey, adminKey := wideCLI(t)
+	ctx := context.Background()
+	if _, err := e.svc.CreateStatusPage(ctx, e.scope, &domain.StatusPage{Slug: "prod-status", Title: "Prod status", Public: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	orgAdmin := domain.Scope{OrgID: e.project.OrgID, Role: domain.RoleAdmin, Actor: "test"}
+	if _, err := e.svc.CreateOrgStatusPage(ctx, orgAdmin, &domain.StatusPage{Slug: "homelab-status", Title: "Homelab status"}, "open sesame 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// a project key: its project
+	out, errs, code := e.run("", "uptime", "--width", "120")
+	if code != 0 || !strings.HasPrefix(out, "Prod  ·  ● All systems operational\n") || !strings.Contains(out, "\nmonitors\n  web  ◌ new  "+strings.Repeat("·", 90)+"  no data\n") ||
+		!strings.Contains(out, "90 days to today  ·  ━ up  ▄ late  █ down  · no data") || !strings.Contains(out, "\nupdated ") {
+		t.Fatalf("uptime: %d %q %s", code, out, errs)
+	}
+	if out, _, code := e.run("", "uptime", "--width", "70"); code != 0 || !strings.Contains(out, "  web  ◌ new  "+strings.Repeat("·", 45)+"  no data\n") || !strings.Contains(out, "90 days to today, 2 days a cell") {
+		t.Fatalf("a narrow terminal folds days: %d %q", code, out)
+	}
+	if out, _, code := e.run("", "uptime", "--days", "7", "--width", "60"); code != 0 || !strings.Contains(out, "  web  ◌ new  "+strings.Repeat("·", 7)+"  no data\n") || !strings.Contains(out, "7 days to today  ·") {
+		t.Fatalf("--days 7: %d %q", code, out)
+	}
+	if _, errs, code := e.run("", "uptime", "--days", "5"); code != 1 || !strings.Contains(errs, "--days is 7, 30 or 90") {
+		t.Fatalf("--days 5: %d %s", code, errs)
+	}
+	if out, _, code := e.run("", "uptime", "prod-status"); code != 0 || !strings.HasPrefix(out, "Prod status  ·  ") {
+		t.Fatalf("uptime of a page: %d %q", code, out)
+	}
+	if _, errs, code := e.run("", "uptime", "homelab-status"); code == 0 || !strings.Contains(errs, "status page not found") {
+		t.Fatalf("the org's page with a project key: %d %s", code, errs)
+	}
+	if _, errs, code := e.run("", "uptime", "prod-status", "--tag", "x"); code != 1 || !strings.Contains(errs, "leave out --tag") {
+		t.Fatalf("page with --tag: %d %s", code, errs)
+	}
+	if out, _, code := e.run("", "uptime", "--json"); code != 0 || !strings.Contains(out, `"days":["none"`) {
+		t.Fatalf("uptime --json: %d %s", code, out)
+	}
+	if out, _, code := e.run("", "pages"); code != 0 || !strings.Contains(out, "prod-status") || !strings.Contains(out, "project prod") || strings.Contains(out, "homelab-status") {
+		t.Fatalf("pages: %d %s", code, out)
+	}
+
+	// an org key: every project, the down one named
+	t.Setenv("VINK_KEY", orgKey)
+	out, errs, code = e.run("", "uptime", "--width", "100")
+	if code != 0 || !strings.HasPrefix(out, "Homelab  ·  ◆ 1 service down\n") || !strings.Contains(out, "\nLab\n  Nightly  ◆ down  ") || !strings.Contains(out, "\nProd\n  web      ◌ new   ") ||
+		!strings.Contains(out, "\nOpen incidents\n  Nightly  lab  since ") {
+		t.Fatalf("org uptime: %d %q %s", code, out, errs)
+	}
+	if !strings.Contains(out, "█  ") {
+		t.Fatalf("today is down for the down monitor: %q", out)
+	}
+	if out, _, code := e.run("", "uptime", "--project", "prod"); code != 0 || strings.Contains(out, "Nightly") || !strings.Contains(out, "All systems operational") {
+		t.Fatalf("org uptime --project: %d %q", code, out)
+	}
+	if out, _, code := e.run("", "uptime", "--tag", "batch"); code != 0 || !strings.Contains(out, "Nightly") || strings.Contains(out, "web") {
+		t.Fatalf("org uptime --tag: %d %q", code, out)
+	}
+	if out, _, code := e.run("", "uptime", "homelab-status"); code != 0 || !strings.HasPrefix(out, "Homelab status  ·  ◆ 1 service down") {
+		t.Fatalf("org page: %d %q", code, out)
+	}
+	out, _, code = e.run("", "pages")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != 0 || len(lines) != 3 || !strings.HasPrefix(lines[1], "homelab-status") || !strings.Contains(lines[1], "password") || !strings.Contains(lines[1], " org ") || !strings.HasPrefix(lines[2], "prod-status") || !strings.Contains(lines[2], "public") {
+		t.Fatalf("org pages: %d %s", code, out)
+	}
+	if _, errs, code := e.run("", "pages", "--org", "acme"); code != 1 || !strings.Contains(errs, "reads the org homelab only") {
+		t.Fatalf("pages --org with an org key: %d %s", code, errs)
+	}
+
+	// an admin key: a view per org
+	t.Setenv("VINK_KEY", adminKey)
+	out, _, code = e.run("", "uptime", "--width", "100")
+	if code != 0 || !strings.HasPrefix(out, "Acme  ·  ● All systems operational\n") || !strings.Contains(out, "\n\nHomelab  ·  ◆ 1 service down\n") || !strings.Contains(out, "Checkout") {
+		t.Fatalf("admin uptime: %d %q", code, out)
+	}
+	if out, _, code := e.run("", "uptime", "--org", "acme"); code != 0 || strings.Contains(out, "Homelab") {
+		t.Fatalf("admin uptime --org: %d %q", code, out)
+	}
+	if out, _, code := e.run("", "pages"); code != 0 || !strings.Contains(out, "homelab/prod") || !strings.Contains(out, "homelab-status") {
+		t.Fatalf("admin pages: %d %s", code, out)
+	}
+}
