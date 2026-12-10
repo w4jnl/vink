@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -62,6 +63,8 @@ func newUptimeCmd(g *globals) *cobra.Command {
 	var (
 		days, width, past int
 		tags              []string
+		watch             bool
+		interval          time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "uptime [status page]",
@@ -69,11 +72,18 @@ func newUptimeCmd(g *globals) *cobra.Command {
 		Long: "Draws each monitor's state per day as a bar, with its share of time up, then the open and the past incidents.\n\n" +
 			"Without an argument it covers what the key reads: a project key its project, grouped by tag; an org key every project of its org, grouped by project; an instance admin key every org. --project, --org and --tag narrow it.\n\n" +
 			"With a status page's slug it is that page, with the page's own projects, tags, grouping and incidents. vink pages lists the slugs.\n\n" +
+			"--watch keeps the view on screen and refreshes it every --interval until interrupted; a refresh that fails says so under the last view and the next one tries again.\n\n" +
 			"The bar draws a day a cell where the terminal is wide enough, and folds two or more days into a cell where it is not; the worst state in a cell shows.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if days != 7 && days != 30 && days != 90 {
 				return cli.UserError("--days is 7, 30 or 90")
+			}
+			if watch && f.asJSON {
+				return cli.UserError("--watch draws the view; leave out --json")
+			}
+			if watch && interval < time.Second {
+				return cli.UserError("--interval is at least 1s")
 			}
 			if len(args) == 1 && (len(tags) > 0 || w.org != "" || w.project != "") {
 				return cli.UserError("a status page shows what it is set to show; leave out --tag, --project and --org")
@@ -93,32 +103,41 @@ func newUptimeCmd(g *globals) *cobra.Command {
 			if len(args) == 1 {
 				q.Set("page", args[0])
 			}
-			var out pageOf[uptimeView]
-			raw, err := c.DoRaw(cmd.Context(), "GET", withQuery(r.base()+"/uptime", q), nil, &out)
-			if err != nil {
-				return err
-			}
-			if f.asJSON {
-				p.JSON(raw)
-				return nil
-			}
-			if f.quiet {
-				return nil
-			}
-			if len(out.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no projects")
-				return nil
-			}
-			if width <= 0 {
-				width = terminalWidth(cmd.OutOrStdout())
-			}
-			for i, v := range out.Items {
-				if i > 0 {
-					fmt.Fprintln(cmd.OutOrStdout())
+			path := withQuery(r.base()+"/uptime", q)
+			// draw fetches the views and writes them to out
+			draw := func(out io.Writer) error {
+				var views pageOf[uptimeView]
+				raw, err := c.DoRaw(cmd.Context(), "GET", path, nil, &views)
+				if err != nil {
+					return err
 				}
-				printUptime(cmd.OutOrStdout(), p, v, width, past)
+				if f.asJSON {
+					(&cli.Printer{Out: out}).JSON(raw)
+					return nil
+				}
+				if f.quiet {
+					return nil
+				}
+				if len(views.Items) == 0 {
+					fmt.Fprintln(out, "no projects")
+					return nil
+				}
+				cols := width
+				if cols <= 0 {
+					cols = terminalWidth(cmd.OutOrStdout())
+				}
+				for i, v := range views.Items {
+					if i > 0 {
+						fmt.Fprintln(out)
+					}
+					printUptime(out, p, v, cols, past)
+				}
+				return nil
 			}
-			return nil
+			if !watch {
+				return draw(cmd.OutOrStdout())
+			}
+			return watchUptime(cmd.Context(), cmd.OutOrStdout(), interval, draw)
 		},
 	}
 	f.add(cmd, true)
@@ -127,7 +146,62 @@ func newUptimeCmd(g *globals) *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tag", nil, "only monitors with this tag; repeat for any of several")
 	cmd.Flags().IntVar(&width, "width", 0, "columns to draw in (default: the terminal's, or 80)")
 	cmd.Flags().IntVar(&past, "past", 10, "how many past incidents to list")
+	cmd.Flags().BoolVar(&watch, "watch", false, "keep the view on screen and refresh it until interrupted")
+	cmd.Flags().DurationVar(&interval, "interval", 30*time.Second, "how often --watch refreshes")
 	return cmd
+}
+
+// watchUptime draws the view now and again every interval until ctx
+// ends. On a terminal it takes the alternate screen and redraws in
+// place, so the scrollback is as it was afterwards; elsewhere it writes
+// one view after another. The first failure is the command's; a later
+// one is noted under the last view and the next refresh tries again.
+func watchUptime(ctx context.Context, out io.Writer, interval time.Duration, draw func(io.Writer) error) error {
+	tty := false
+	if f, ok := out.(*os.File); ok {
+		tty = term.IsTerminal(int(f.Fd()))
+	}
+	var frame bytes.Buffer
+	if err := draw(&frame); err != nil {
+		return err
+	}
+	if tty {
+		fmt.Fprint(out, "\x1b[?1049h\x1b[?25l") // alternate screen, cursor hidden
+		defer fmt.Fprint(out, "\x1b[?25h\x1b[?1049l")
+	}
+	show := func(note string) {
+		text := frame.String()
+		if note != "" {
+			text += "\n" + note + "\n"
+		}
+		if !tty {
+			fmt.Fprint(out, text+"\n")
+			return
+		}
+		// home, each line cleared to its end, then the rest of the screen
+		fmt.Fprint(out, "\x1b[H"+strings.ReplaceAll(text, "\n", "\x1b[K\n")+"\x1b[J")
+	}
+	show("")
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		var next bytes.Buffer
+		err := draw(&next)
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case err != nil:
+			show(fmt.Sprintf("could not refresh at %s: %v", time.Now().Format("15:04:05"), err))
+		default:
+			frame = next
+			show("")
+		}
+	}
 }
 
 // terminalWidth is the width to draw in: the terminal's when out is one,

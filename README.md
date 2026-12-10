@@ -316,7 +316,7 @@ admin › API keys or with `vink admin key create`).
 | `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope |
 | `vink ls [--tag] [--state]` · `get <slug>` · `logs <slug> [-n] [--follow]` | monitors, one monitor with its last ten events, observations |
 | `vink projects` | each project the key reads, with its monitors by state and its open incidents |
-| `vink uptime [status page] [--days 7\|30\|90] [--tag]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `pages` lists the slugs |
+| `vink uptime [status page] [--days 7\|30\|90] [--tag] [--watch]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `--watch` keeps it on screen and refreshes it; `pages` lists the slugs |
 | `vink pause\|resume\|check <slug>` · `ack <incident id>` | actions |
 | `vink ping <slug> [--start] [--fail] [--exit N] [--log] [--msg …]` | a ping with the project's ping key: `VINK_PING_KEY` and `VINK_PING_URL` on a job host, no API key needed, or looked up through the context's read-write key |
 | `vink run <slug> -- <command…>` | a start ping, the command, a finish ping with its exit code and output tail; finds the ping key as `vink ping` does |

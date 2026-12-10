@@ -4,6 +4,13 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## Unreleased
+
+- **`vink uptime --watch`** keeps the status view on screen and refreshes it every 30 seconds
+  (`--interval` changes that) until you press Ctrl-C. It redraws in place and follows the
+  terminal's width; a refresh that fails keeps the last view and says why. This is a CLI-only
+  change: it works against a 0.4.0 server.
+
 ## 0.4.0 (2026-12-10)
 
 - **The CLI reads as wide as its key.** `vink ls` and `vink status` used to answer 403 for an org
