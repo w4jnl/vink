@@ -177,3 +177,108 @@ func TestAdminWideReads(t *testing.T) {
 		}
 	}
 }
+
+func TestUptimeAndPages(t *testing.T) {
+	e, orgKey, adminKey := wideEnv(t)
+	ctx := context.Background()
+	prod := domain.Scope{OrgID: e.org.ID, ProjectID: e.project.ID, Role: domain.RoleAdmin, Actor: "test"}
+	if _, err := e.svc.CreateStatusPage(ctx, prod, &domain.StatusPage{Slug: "prod-status", Title: "Prod status", Public: true, MatchTags: []string{"prod"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	orgAdmin := domain.Scope{OrgID: e.org.ID, Role: domain.RoleAdmin, Actor: "test"}
+	if _, err := e.svc.CreateOrgStatusPage(ctx, orgAdmin, &domain.StatusPage{Slug: "homelab-status", Title: "Homelab status", Public: true, Incidents: domain.IncidentsNone}, ""); err != nil {
+		t.Fatal(err)
+	}
+	foreign := domain.Scope{OrgID: e.foreign.OrgID, ProjectID: e.foreign.ID, Role: domain.RoleAdmin, Actor: "test"}
+	if _, err := e.svc.CreateStatusPage(ctx, foreign, &domain.StatusPage{Slug: "acme-status", Title: "Acme status", Public: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(time.Hour) // the down monitor has been down for an hour
+	get := func(key, path string, want int) []UptimeOut {
+		t.Helper()
+		r := e.key(key, "GET", path, nil)
+		if r.code != want {
+			t.Fatalf("%s: %d %s", path, r.code, r.body)
+		}
+		var out page[UptimeOut]
+		if want == 200 {
+			r.json(t, &out)
+		}
+		return out.Items
+	}
+
+	// a project key: its project, grouped by tag
+	items := get(e.ro, "/uptime", 200)
+	if len(items) != 1 || items[0].Project != "prod" || items[0].Title != "Production" || items[0].Page != "" || items[0].State != "up" || items[0].Days != 90 || items[0].Timezone != "Europe/Amsterdam" {
+		t.Fatalf("project view: %+v", items)
+	}
+	if g := items[0].Groups; len(g) != 1 || g[0].Name != "prod" || len(g[0].Monitors) != 1 || g[0].Monitors[0].Slug != "backup" || len(g[0].Monitors[0].Days) != 90 || g[0].Monitors[0].Uptime != "no data" {
+		t.Fatalf("project groups: %+v", g)
+	}
+	if items := get(e.ro, "/uptime?days=7", 200); len(items[0].Groups[0].Monitors[0].Days) != 7 || items[0].Days != 7 {
+		t.Fatalf("days=7: %+v", items)
+	}
+	get(e.ro, "/uptime?days=5", 400)
+	if items := get(e.ro, "/uptime?tag=nothing", 200); len(items[0].Groups) != 0 {
+		t.Fatalf("tag filter: %+v", items)
+	}
+	if items := get(e.ro, "/uptime?page=prod-status", 200); items[0].Page != "prod-status" || items[0].Title != "Prod status" {
+		t.Fatalf("project page: %+v", items)
+	}
+	get(e.ro, "/uptime?page=homelab-status", 404) // the org's page is not the project's
+	get(e.ro, "/uptime?page=acme-status", 404)
+	get(e.ro, "/uptime?page=prod-status&tag=prod", 400)
+
+	// an org key: the org, grouped by project, with the down monitor
+	items = get(orgKey, "/orgs/homelab/uptime", 200)
+	if len(items) != 1 || items[0].Org != "homelab" || items[0].Project != "" || items[0].Title != "Homelab" || items[0].State != "down" || items[0].Down != 1 {
+		t.Fatalf("org view: %+v", items)
+	}
+	if g := items[0].Groups; len(g) != 2 || g[0].Name != "Lab" || g[1].Name != "Production" || g[0].Monitors[0].Project != "lab" || g[0].Monitors[0].Days[89] != "down" {
+		t.Fatalf("org groups: %+v", g)
+	}
+	if inc := items[0].OpenIncidents; len(inc) != 1 || inc[0].Project != "lab" || inc[0].Monitor != "nightly" {
+		t.Fatalf("org open incidents: %+v", inc)
+	}
+	if items := get(orgKey, "/orgs/homelab/uptime?project=prod", 200); len(items[0].Groups) != 1 || items[0].State != "up" {
+		t.Fatalf("org view of one project: %+v", items)
+	}
+	// a page set to list no incidents still says it is down
+	if items := get(orgKey, "/orgs/homelab/uptime?page=homelab-status", 200); items[0].Page != "homelab-status" || items[0].State != "down" || len(items[0].OpenIncidents) != 0 {
+		t.Fatalf("org page: %+v", items)
+	}
+	if items := get(orgKey, "/orgs/homelab/uptime?page=prod-status", 200); items[0].Project != "prod" {
+		t.Fatalf("a project's page through the org: %+v", items)
+	}
+	get(orgKey, "/orgs/homelab/uptime?page=acme-status", 404)
+	get(orgKey, "/orgs/homelab/uptime?page=nope", 404)
+
+	// an admin key: one view per org
+	items = get(adminKey, "/admin/uptime", 200)
+	if len(items) != 2 || items[0].Org != "acme" || items[1].Org != "homelab" || items[1].State != "down" {
+		t.Fatalf("admin views: %+v", items)
+	}
+	if items := get(adminKey, "/admin/uptime?org=acme", 200); len(items) != 1 || items[0].Title != "Acme" {
+		t.Fatalf("admin view of one org: %+v", items)
+	}
+	if items := get(adminKey, "/admin/uptime?page=acme-status", 200); items[0].Org != "acme" || items[0].Page != "acme-status" {
+		t.Fatalf("admin page: %+v", items)
+	}
+
+	// pages in reach
+	var refs page[PageRefOut]
+	r := e.key(orgKey, "GET", "/orgs/homelab/pages", nil)
+	r.json(t, &refs)
+	if r.code != 200 || len(refs.Items) != 2 || refs.Items[0].Slug != "homelab-status" || refs.Items[0].Project != "" || refs.Items[1].Slug != "prod-status" || refs.Items[1].Project != "prod" || !strings.HasSuffix(refs.Items[1].URL, "/s/prod-status") {
+		t.Fatalf("org pages: %d %s", r.code, r.body)
+	}
+	refs = page[PageRefOut]{}
+	r = e.key(adminKey, "GET", "/admin/pages", nil)
+	r.json(t, &refs)
+	if r.code != 200 || len(refs.Items) != 3 || refs.Items[0].Org != "acme" {
+		t.Fatalf("admin pages: %d %s", r.code, r.body)
+	}
+	if r := e.key(adminKey, "GET", "/admin/pages?org=nope", nil); r.code != 404 {
+		t.Fatalf("admin pages of no org: %d", r.code)
+	}
+}

@@ -22,6 +22,8 @@ func (a *API) mountWide(mux *http.ServeMux) {
 	a.registerOrgRead(mux, "/projects", a.wideProjects(a.orgTargets))
 	a.registerOrgRead(mux, "/monitors", a.wideMonitors(a.orgTargets))
 	a.registerOrgRead(mux, "/status", a.wideStatus(a.orgTargets))
+	a.registerOrgRead(mux, "/uptime", a.wideUptime(a.orgTargets, a.orgPage))
+	a.registerOrgRead(mux, "/pages", a.widePages(a.ownOrg))
 }
 
 // target is one project a wide read covers, and the scope to read it by.

@@ -181,7 +181,7 @@ func (d Direct) DeleteOrg(ctx context.Context, slug string) error {
 	return d.Svc.DeleteOrg(ctx, sc)
 }
 
-// OrgKey is an org key: it exports and applies every project of the org.
+// OrgKey is an org key: it reads, exports and applies every project of the org.
 type OrgKey struct {
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`

@@ -668,7 +668,7 @@ func (a *Authenticator) KeyScope(ctx context.Context, token string) (domain.Scop
 	}
 	if key.IsOrg() {
 		// An org key: bound to the org, no project. Routes decide what
-		// it may do (export and apply).
+		// it may do (read across the projects, export and apply).
 		return domain.Scope{OrgID: key.OrgID, Role: role, Actor: "key:" + key.Prefix, KeyID: key.ID, KeyName: key.Name, KeyAccess: key.Access}, nil
 	}
 	project, err := a.svc.ProjectByID(ctx, key.ProjectID)

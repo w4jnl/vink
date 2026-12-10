@@ -38,6 +38,8 @@ func (a *API) mountAdmin(mux *http.ServeMux) {
 	a.registerAdmin(mux, "GET", "/projects", a.wideProjects(a.adminTargets))
 	a.registerAdmin(mux, "GET", "/monitors", a.wideMonitors(a.adminTargets))
 	a.registerAdmin(mux, "GET", "/status", a.wideStatus(a.adminTargets))
+	a.registerAdmin(mux, "GET", "/uptime", a.wideUptime(a.adminTargets, a.adminPage))
+	a.registerAdmin(mux, "GET", "/pages", a.widePages(a.everyOrg))
 }
 
 // direct runs admin actions as the request's caller.

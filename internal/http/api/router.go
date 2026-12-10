@@ -108,6 +108,7 @@ func (a *API) Mount(mux *http.ServeMux) {
 	a.register(mux, "DELETE", "/keys/{id}", a.deleteKey, false)
 	a.register(mux, "POST", "/ping-key/rotate", a.rotatePingKey, false)
 	a.register(mux, "GET", "/status", a.status, false)
+	a.register(mux, "GET", "/uptime", a.projectUptime, false)
 	a.registerOrg(mux, "GET", "/status-pages", a.listOrgStatusPages, false)
 	a.registerOrg(mux, "POST", "/status-pages", a.createOrgStatusPage, false)
 	a.registerOrg(mux, "GET", "/status-pages/{slug}", a.getOrgStatusPage, false)
@@ -161,7 +162,8 @@ func (a *API) register(mux *http.ServeMux, method, path string, h handlerFunc, m
 
 // registerOrg mounts an org-level route under /orgs/{org}, for sessions
 // of org admins and owners. Project keys are refused; org keys are
-// accepted only where orgKeys is true (export and apply).
+// accepted only where orgKeys is true (export and apply); their reads
+// across projects go through registerOrgRead.
 func (a *API) registerOrg(mux *http.ServeMux, method, path string, h handlerFunc, orgKeys bool) {
 	a.OrgRoutes = append(a.OrgRoutes, method+" "+path)
 	mux.Handle(method+" "+Prefix+"/orgs/{org}"+path, a.wrap(h, modeOrg, true, orgKeys))

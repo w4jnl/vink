@@ -352,6 +352,56 @@ components:
         oldest_late_since: {type: [string, "null"], format: date-time}
         monitors: {type: array, items: {type: object}}
         generated_at: {type: string, format: date-time}
+    UptimeList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Uptime"}}
+    Uptime:
+      type: object
+      description: A status page as data.
+      properties:
+        org: {type: string}
+        project: {type: string, description: Set when the view covers one project.}
+        page: {type: string, description: "The status page's slug; absent on a view no page defines."}
+        title: {type: string}
+        state: {type: string, enum: [up, late, maintenance, down], description: The banner.}
+        down: {type: integer}
+        late: {type: integer}
+        maintenance: {type: boolean}
+        days: {type: integer, description: How many days each monitor's days cover.}
+        timezone: {type: string}
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string, description: A tag or a project's name.}
+              monitors:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    project: {type: string}
+                    slug: {type: string}
+                    name: {type: string}
+                    state: {type: string}
+                    state_since: {type: string, format: date-time}
+                    uptime: {type: string, description: "Share of the window spent up, as 99.96%, or no data."}
+                    days: {type: array, items: {type: string, enum: [up, late, down, none]}, description: "One per day, oldest first."}
+        open_incidents: {type: array, items: {$ref: "#/components/schemas/Incident"}, description: Each with org and project. Empty on a page set to list none.}
+        past_incidents: {type: array, items: {$ref: "#/components/schemas/Incident"}, description: "Resolved within the window, newest first, at most 50."}
+        past_more: {type: integer, description: Past incidents left out.}
+        generated_at: {type: string, format: date-time}
+    PageRef:
+      type: object
+      properties:
+        org: {type: string}
+        project: {type: string, description: Absent for a page of the org itself.}
+        slug: {type: string}
+        title: {type: string}
+        public: {type: boolean}
+        has_password: {type: boolean}
+        url: {type: string}
     ProjectOverview:
       type: object
       description: One project in a read across projects.
@@ -381,6 +431,9 @@ components:
     user: {name: user, in: path, required: true, schema: {type: string}, description: sign-in name (subject)}
     projectFilter: {name: project, in: query, schema: {type: string}, description: Only this project, by slug.}
     orgFilter: {name: org, in: query, schema: {type: string}, description: Only this org, by slug.}
+    uptimeDays: {name: days, in: query, schema: {type: integer, enum: [7, 30, 90], default: 90}, description: The window of each monitor's days and uptime.}
+    uptimePage: {name: page, in: query, schema: {type: string}, description: "A status page's slug: the view is that page. Not with tag, project or org."}
+    uptimeTag: {name: tag, in: query, schema: {type: string}, description: "Only monitors with this tag; repeat for any of several."}
     limit: {name: limit, in: query, schema: {type: integer, maximum: 200, default: 50}}
     cursor: {name: cursor, in: query, schema: {type: string}, description: Opaque; take next_cursor from the previous page.}
 paths:
@@ -574,6 +627,17 @@ paths:
       summary: Summary across the org's projects (org key, or a session with any role in the org)
       parameters: [{$ref: "#/components/parameters/projectFilter"}]
       responses: {"200": {description: Summary., content: {application/json: {schema: {$ref: "#/components/schemas/WideStatus"}}}}}
+  /orgs/{org}/uptime:
+    parameters: [{$ref: "#/components/parameters/org"}]
+    get:
+      summary: The org as a status view, grouped by project, or one of its status pages (org key, or a session with any role in the org)
+      parameters: [{$ref: "#/components/parameters/uptimeDays"}, {$ref: "#/components/parameters/uptimePage"}, {$ref: "#/components/parameters/uptimeTag"}, {$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: "{items: [Uptime]}, one view.", content: {application/json: {schema: {$ref: "#/components/schemas/UptimeList"}}}}, "400": {description: "Unknown days, or page with tag or project."}, "404": {description: "No such project, or no such page in the org."}}
+  /orgs/{org}/pages:
+    parameters: [{$ref: "#/components/parameters/org"}]
+    get:
+      summary: Every status page of the org and of its projects, to read; managing them stays with status-pages (org key, or a session with any role in the org)
+      responses: {"200": {description: "{items: [PageRef]}", content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/PageRef"}}}}}}}}
   /admin/projects:
     get:
       summary: Every project of every org with its monitors by state (instance admin key or session)
@@ -595,6 +659,16 @@ paths:
       summary: Summary across every org (instance admin key or session)
       parameters: [{$ref: "#/components/parameters/orgFilter"}, {$ref: "#/components/parameters/projectFilter"}]
       responses: {"200": {description: Summary., content: {application/json: {schema: {$ref: "#/components/schemas/WideStatus"}}}}}
+  /admin/uptime:
+    get:
+      summary: One status view per org, grouped by project, or any one status page (instance admin key or session)
+      parameters: [{$ref: "#/components/parameters/uptimeDays"}, {$ref: "#/components/parameters/uptimePage"}, {$ref: "#/components/parameters/uptimeTag"}, {$ref: "#/components/parameters/orgFilter"}, {$ref: "#/components/parameters/projectFilter"}]
+      responses: {"200": {description: "{items: [Uptime]}, by org.", content: {application/json: {schema: {$ref: "#/components/schemas/UptimeList"}}}}}
+  /admin/pages:
+    get:
+      summary: Every status page of every org (instance admin key or session)
+      parameters: [{$ref: "#/components/parameters/orgFilter"}]
+      responses: {"200": {description: "{items: [PageRef]}"}}
   /admin/orgs:
     get:
       summary: Every org, with projects, monitors, agents, owners and quotas
@@ -618,7 +692,7 @@ paths:
   /admin/orgs/{org}/keys:
     parameters: [{$ref: "#/components/parameters/org"}]
     get:
-      summary: The org's org keys, which export and apply every project of the org
+      summary: The org's org keys, which read, export and apply every project of the org
       responses: {"200": {description: "{items: [OrgKey]}"}}
     post:
       summary: Issue an org key; the plaintext is in key, once
@@ -782,3 +856,9 @@ paths:
     post: {summary: Rotate the project ping key; the old key stays valid for the configured grace, responses: {"200": {description: The new key.}}}
   /status:
     get: {summary: Project summary: counts per state, open incidents, oldest late, responses: {"200": {description: Summary.}}}
+  /uptime:
+    get:
+      summary: The project as a status view, grouped by tag, or one of its status pages
+      description: Each monitor's state per day, its share of time up, and the incidents. Without page the view covers every monitor of the project, with the open incidents and those resolved within days; with page it is that status page, with its own tags, grouping and incidents setting.
+      parameters: [{$ref: "#/components/parameters/uptimeDays"}, {$ref: "#/components/parameters/uptimePage"}, {$ref: "#/components/parameters/uptimeTag"}]
+      responses: {"200": {description: "{items: [Uptime]}, one view.", content: {application/json: {schema: {$ref: "#/components/schemas/UptimeList"}}}}, "400": {description: "Unknown days, or page with tag."}, "404": {description: No such page in the project.}}

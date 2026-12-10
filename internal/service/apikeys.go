@@ -216,7 +216,8 @@ func (c *keyCache) forget(prefix string) {
 }
 
 // CreateOrgAPIKey issues a key bound to the org and no project: it may
-// export and apply every project of the org, and nothing else. Org admins
+// read across the org's projects and export and apply them, and nothing
+// else. Org admins
 // and owners only; the plaintext is returned once.
 func (s *Service) CreateOrgAPIKey(ctx context.Context, sc domain.Scope, name string, access domain.Access) (*domain.APIKey, string, error) {
 	if err := requireOrgAdmin(sc); err != nil {
