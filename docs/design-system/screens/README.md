@@ -96,7 +96,7 @@ The people, hosts, keys and incidents in the screens are made up.
 - **Older** sits in a `vk-actions` row at the end and carries `hx-trigger="revealed"`: the next 50 rows and the next Older replace it as it scrolls into view. Without JavaScript it is a plain link to the same page from that cursor. A page that continues a day does not repeat the heading.
 - **Response time**: a pull monitor with samples in the last 24 hours has a `LatencyChart` between the two bars, and in the drawer as its own section after Last 24 hours. It always covers the last 24 hours, like the bar above it, whatever period the filter shows.
 - **Width**: the head is a `vk-section`, so the title row, badge, summary and both bars share the list's `--content-max` column; on a wide screen the page is one left-aligned column, as the audit log is.
-- **Live**: the head polls every 10 s while the tab is visible, with the stream's newest row on its URL; when the server has newer rows it renders a `Notice` with Reload. The stream is a snapshot until then, so loaded pages never shift under the reader.
+- **Live**: the head polls every 10 s (once a minute in a hidden tab), with the stream's newest row on its URL; when the server has newer rows it renders a `Notice` with Reload. The stream is a snapshot until then, so loaded pages never shift under the reader.
 - **Actions** (Pause, Resume, Check now) post plain forms with a hidden `next` and come back to the page; Edit and Back are links, Back to the list with the drawer open.
 
 ### Status pages
