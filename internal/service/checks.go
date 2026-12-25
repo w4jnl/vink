@@ -114,12 +114,9 @@ func (s *Service) RunCheck(ctx context.Context, monitorID string, now time.Time)
 	}
 	final := attempts[len(attempts)-1]
 	if s.metrics != nil {
-		project := m.ProjectID
-		if p, err := s.ProjectByID(ctx, m.ProjectID); err == nil {
-			project = p.Slug
-		}
+		org, project := s.metricLabels(ctx, m.OrgID, m.ProjectID)
 		for _, a := range attempts {
-			s.metrics.Checks.WithLabelValues(project, string(m.Kind), strconv.FormatBool(a.res.OK)).Inc()
+			s.metrics.Checks.WithLabelValues(org, project, string(m.Kind), strconv.FormatBool(a.res.OK)).Inc()
 			s.metrics.CheckLatency.WithLabelValues(string(m.Kind)).Observe(float64(a.res.LatencyMs) / 1000)
 		}
 	}

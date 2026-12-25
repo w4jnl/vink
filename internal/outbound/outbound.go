@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -119,6 +120,24 @@ func New(o Options) (*Env, error) {
 			return nil, fmt.Errorf("outbound.proxy: %w", err)
 		}
 		e.ProxyFor = http.ProxyURL(u)
+		if !o.AllowPrivateTargets {
+			// The transport dials the proxy, not the target. The proxy is the
+			// operator's and may be private; the target is judged here, where
+			// every request passes, redirects included.
+			proxyAddr := net.JoinHostPort(u.Hostname(), proxyPort(u))
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if addr == proxyAddr {
+					return e.DialTrusted(ctx, network, addr)
+				}
+				return e.Dial(ctx, network, addr)
+			}
+			e.ProxyFor = func(r *http.Request) (*url.URL, error) {
+				if _, err := e.CheckTarget(r.Context(), r.URL.Hostname()); err != nil {
+					return nil, err
+				}
+				return u, nil
+			}
+		}
 		tr.Proxy = e.ProxyFor
 	}
 	if o.CAPem != "" {
@@ -140,6 +159,18 @@ func New(o Options) (*Env, error) {
 	return e, nil
 }
 
+func proxyPort(u *url.URL) string {
+	switch {
+	case u.Port() != "":
+		return u.Port()
+	case u.Scheme == "https":
+		return "443"
+	case strings.HasPrefix(u.Scheme, "socks5"):
+		return "1080"
+	}
+	return "80"
+}
+
 // RefusedError says a target resolved to a private address.
 type RefusedError struct {
 	Host string
@@ -150,10 +181,20 @@ func (e RefusedError) Error() string {
 	return fmt.Sprintf("refusing private target %s (%s); set outbound.allow_private_targets = true", e.Host, e.IP)
 }
 
-// IsPrivate reports whether an address is loopback, private, link-local
-// or unspecified.
+// Ranges net.IP has no word for: carrier-grade NAT (RFC 6598), and NAT64,
+// whose addresses carry an IPv4 target in their last four bytes.
+var (
+	sharedNet = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+	nat64Net  = net.IPNet{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}
+)
+
+// IsPrivate reports whether an address is loopback, private, shared,
+// link-local or unspecified, also when written through NAT64.
 func IsPrivate(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	if ip.To4() == nil && nat64Net.Contains(ip) {
+		ip = ip[12:16]
+	}
+	return sharedNet.Contains(ip) || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
 }
 
 // CheckTarget resolves host and refuses it when private targets are off.

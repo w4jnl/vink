@@ -65,6 +65,33 @@ func (s *Service) ListIncidents(ctx context.Context, sc domain.Scope, openOnly b
 	return out, nil
 }
 
+// ListIncidentsAfter is the page of ListIncidents that follows last.
+func (s *Service) ListIncidentsAfter(ctx context.Context, sc domain.Scope, last IncidentCursor, limit int) ([]*domain.Incident, error) {
+	if err := requireProject(sc); err != nil {
+		return nil, err
+	}
+	open := int64(0)
+	if last.Open {
+		open = 1
+	}
+	rows, err := s.db.Read().ListIncidentsAfter(ctx, db.ListIncidentsAfterParams{ProjectID: sc.ProjectID, CursorOpen: open, CursorAt: domain.Millis(last.OpenedAt), CursorID: last.ID, Limit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*domain.Incident, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, incidentFrom(incidentRow{r.ID, r.MonitorID, r.ProjectID, r.OpenedAt, r.ResolvedAt, r.AckedBy, r.AckedAt, r.OpenEventID, r.CloseEventID, r.MonitorSlug, r.MonitorName, r.MonitorTags, r.Reason, r.Note}))
+	}
+	return out, nil
+}
+
+// IncidentCursor names the last incident of a page.
+type IncidentCursor struct {
+	Open     bool
+	OpenedAt time.Time
+	ID       string
+}
+
 // Incident returns one incident.
 func (s *Service) Incident(ctx context.Context, sc domain.Scope, id string) (*domain.Incident, error) {
 	if err := requireProject(sc); err != nil {

@@ -86,6 +86,8 @@ type Authenticator struct {
 	groupRe    *regexp.Regexp
 	loginIP    *ratelimit.Limiter
 	loginUser  *ratelimit.Limiter
+	codeIP     *ratelimit.Limiter
+	sameOrigin *http.CrossOriginProtection
 	now        func() time.Time
 	baseURL    string
 	// proxyRules and oidcRules map each provider's groups to roles.
@@ -108,10 +110,17 @@ type Authenticator struct {
 func New(svc *service.Service, cfg config.Auth, baseURL string, log *slog.Logger) (*Authenticator, error) {
 	a := &Authenticator{
 		svc: svc, cfg: cfg, log: log, baseURL: baseURL,
-		loginIP: ratelimit.New(10, 10), loginUser: ratelimit.New(5, 5),
-		now: func() time.Time { return time.Now().UTC() },
+		loginIP: ratelimit.New(10, 10), loginUser: ratelimit.New(5, 5), codeIP: ratelimit.New(10, 10),
+		sameOrigin: http.NewCrossOriginProtection(),
+		now:        func() time.Time { return time.Now().UTC() },
 	}
 	if u, err := url.Parse(baseURL); err == nil {
+		// a proxy may rewrite Host, so the public address is named here
+		if u.Scheme != "" && u.Host != "" {
+			if err := a.sameOrigin.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {
+				return nil, fmt.Errorf("server.base_url: %w", err)
+			}
+		}
 		a.secure = u.Scheme == "https"
 		// cookies are scoped to the path vink is served under
 		if p := strings.TrimRight(u.Path, "/"); p != "" {
@@ -167,6 +176,12 @@ var ErrNeedsCode = errors.New("two-factor code needed")
 
 // TOTPRequired reports whether every local account must have two-factor.
 func (a *Authenticator) TOTPRequired() bool { return a.cfg.Local.TOTP == "required" }
+
+// NeedsTOTPSetup reports whether the person must set up two-factor before
+// anything else: auth.local.totp is required and their local account has none.
+func (a *Authenticator) NeedsTOTPSetup(p *Principal) bool {
+	return a.TOTPRequired() && p.Session != nil && p.User.Source == "local" && !p.User.TOTPOn()
+}
 
 // LocalEnabled reports whether the password form is available.
 func (a *Authenticator) LocalEnabled() bool { return a.cfg.Local.Enabled }
@@ -289,6 +304,12 @@ func (a *Authenticator) Identify(r *http.Request) (*Principal, error) {
 			return p, nil
 		}
 	}
+	return a.IdentifySession(r)
+}
+
+// IdentifySession resolves the session cookie alone. The API uses it: it
+// never reads identity headers.
+func (a *Authenticator) IdentifySession(r *http.Request) (*Principal, error) {
 	if a.cfg.Local.Enabled || a.cfg.OIDC.Enabled {
 		return a.fromSession(r)
 	}
@@ -549,6 +570,9 @@ func (a *Authenticator) CompleteChallenge(w http.ResponseWriter, r *http.Request
 	if err != nil || c.Value == "" {
 		return nil, "", domain.NotFound("sign-in")
 	}
+	if ok, _ := a.codeIP.Allow(middleware.ClientIP(r)); !ok {
+		return nil, "", domain.ErrRateLimited
+	}
 	ctx := r.Context()
 	res, err := a.svc.CompleteChallenge(ctx, c.Value, code)
 	if err != nil {
@@ -599,11 +623,16 @@ func (a *Authenticator) setNamedCookie(w http.ResponseWriter, name, value string
 	http.SetCookie(w, c)
 }
 
-// CheckCSRF validates the double-submit token for a session request. Proxy
-// identities carry no session cookie, so there is nothing to forge with.
+// CheckCSRF validates the double-submit token for a session request. A
+// proxy identity has no session to keep a token in, and the proxy may sign
+// people in by itself (Kerberos), so there the request must come from this
+// origin.
 func (a *Authenticator) CheckCSRF(r *http.Request, p *Principal) bool {
-	if p == nil || p.Session == nil {
+	if p == nil {
 		return true
+	}
+	if p.Session == nil {
+		return a.sameOrigin.Check(r) == nil
 	}
 	token := r.Header.Get(CSRFHeader)
 	if token == "" {

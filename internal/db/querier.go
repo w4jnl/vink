@@ -21,8 +21,6 @@ type Querier interface {
 	CountAgents(ctx context.Context, orgID string) (int64, error)
 	// tenancy: root (the service scopes by org_id and project_id)
 	CountAudit(ctx context.Context, arg CountAuditParams) (CountAuditRow, error)
-	// tenancy: root (dispatcher keeps per-monitor order)
-	CountEarlierPendingDeliveries(ctx context.Context, arg CountEarlierPendingDeliveriesParams) (int64, error)
 	// tenancy: root (roles set in vink held by a provider's users, which keep
 	// overriding groups after a switch back to groups)
 	CountLocalMembershipsOfSource(ctx context.Context, source string) (int64, error)
@@ -106,6 +104,8 @@ type Querier interface {
 	DeleteUserSessions(ctx context.Context, userID string) error
 	EnableUserTOTP(ctx context.Context, arg EnableUserTOTPParams) error
 	GetAPIKey(ctx context.Context, arg GetAPIKeyParams) (ApiKey, error)
+	// tenancy: root (re-checks a cached key on every use)
+	GetAPIKeyRevokedAt(ctx context.Context, id string) (*int64, error)
 	// tenancy: root
 	GetAdminKey(ctx context.Context, id string) (AdminKey, error)
 	// tenancy: root (re-checks a cached key on every use)
@@ -207,13 +207,20 @@ type Querier interface {
 	// tenancy: root (checker pool; remote checks belong to an agent)
 	ListDueChecks(ctx context.Context, arg ListDueChecksParams) ([]string, error)
 	// tenancy: root (dispatcher)
+	// A row that waits for an earlier one of its monitor is left out: counted
+	// in the limit, waiting rows would crowd out the row they wait for.
 	ListDueDeliveries(ctx context.Context, arg ListDueDeliveriesParams) ([]Delivery, error)
+	// tenancy: root (dispatcher: each channel is drained on its own)
+	ListDueDeliveryChannels(ctx context.Context, nextAttemptAt int64) ([]string, error)
 	// tenancy: root (scheduler)
 	ListDueMonitors(ctx context.Context, arg ListDueMonitorsParams) ([]Monitor, error)
 	ListEvents(ctx context.Context, arg ListEventsParams) ([]Event, error)
 	ListEventsPage(ctx context.Context, arg ListEventsPageParams) ([]Event, error)
 	ListEventsSince(ctx context.Context, arg ListEventsSinceParams) ([]Event, error)
 	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error)
+	// The pages after the first of ListIncidents, in its order: the cursor is
+	// the last incident of the page before (open 1 or 0, opened_at, id).
+	ListIncidentsAfter(ctx context.Context, arg ListIncidentsAfterParams) ([]ListIncidentsAfterRow, error)
 	// tenancy: org
 	ListInvitesForOrg(ctx context.Context, orgID string) ([]ListInvitesForOrgRow, error)
 	ListLatenciesSince(ctx context.Context, arg ListLatenciesSinceParams) ([]ListLatenciesSinceRow, error)

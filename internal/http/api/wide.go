@@ -192,7 +192,7 @@ func (a *API) wideMonitors(targets targetsFunc) handlerFunc {
 				return err
 			}
 			for _, m := range monitors {
-				items = append(items, WideMonitorOut{Org: t.org.Slug, Project: t.project.Slug, MonitorOut: monitorOut(a.svc, t.project, m, t.sc.CanSeePingKey())})
+				items = append(items, WideMonitorOut{Org: t.org.Slug, Project: t.project.Slug, MonitorOut: monitorOut(a.svc, t.project, m, t.sc)})
 			}
 		}
 		writeJSON(w, http.StatusOK, page[WideMonitorOut]{Items: items})

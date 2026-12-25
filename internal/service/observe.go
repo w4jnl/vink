@@ -123,7 +123,8 @@ func (s *Service) RecordPing(ctx context.Context, target *PingTarget, in PingObs
 		in.At = s.now()
 	}
 	if s.metrics != nil {
-		s.metrics.Pings.WithLabelValues(target.Project.Slug, string(in.Signal)).Inc()
+		org, project := s.metricLabels(ctx, target.Project.OrgID, target.Project.ID)
+		s.metrics.Pings.WithLabelValues(org, project, string(in.Signal)).Inc()
 	}
 	obs := &domain.Observation{
 		ID: domain.NewID(), MonitorID: target.Monitor.ID, ProjectID: target.Project.ID, At: in.At, Source: "ping",

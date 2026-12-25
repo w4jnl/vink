@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 )
 
 type fakeSender struct {
+	mu        sync.Mutex
+	hang      string // a channel that never answers
 	rows      []domain.Delivery
 	fail      map[string]int // remaining failures per id
 	sent      []string
@@ -21,10 +24,26 @@ type fakeSender struct {
 	resched   map[string]time.Time
 }
 
-func (f *fakeSender) DueDeliveries(_ context.Context, now time.Time, limit int) ([]domain.Delivery, error) {
+func (f *fakeSender) DueChannels(_ context.Context, now time.Time) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range f.rows {
+		if r.DeliveredAt == nil && r.FailedAt == nil && !r.NextAttemptAt.After(now) && !seen[r.ChannelID] {
+			seen[r.ChannelID] = true
+			out = append(out, r.ChannelID)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSender) DueDeliveries(_ context.Context, channelID string, now time.Time, limit int) ([]domain.Delivery, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out []domain.Delivery
 	for _, r := range f.rows {
-		if r.DeliveredAt == nil && r.FailedAt == nil && !r.NextAttemptAt.After(now) {
+		if r.ChannelID == channelID && r.DeliveredAt == nil && r.FailedAt == nil && !r.NextAttemptAt.After(now) && f.earlierPending(r) == 0 {
 			out = append(out, r)
 		}
 		if len(out) == limit {
@@ -34,17 +53,23 @@ func (f *fakeSender) DueDeliveries(_ context.Context, now time.Time, limit int) 
 	return out, nil
 }
 
-func (f *fakeSender) EarlierPending(_ context.Context, d domain.Delivery) (int, error) {
+func (f *fakeSender) earlierPending(d domain.Delivery) int {
 	n := 0
 	for _, r := range f.rows {
 		if r.MonitorID == d.MonitorID && r.ChannelID == d.ChannelID && r.DeliveredAt == nil && r.FailedAt == nil && r.CreatedAt.Before(d.CreatedAt) {
 			n++
 		}
 	}
-	return n, nil
+	return n
 }
 
-func (f *fakeSender) Deliver(_ context.Context, d domain.Delivery) error {
+func (f *fakeSender) Deliver(ctx context.Context, d domain.Delivery) error {
+	if d.ChannelID == f.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.fail[d.ID] > 0 {
 		f.fail[d.ID]--
 		return errors.New("boom")
@@ -63,6 +88,8 @@ func (f *fakeSender) row(id string) *domain.Delivery {
 }
 
 func (f *fakeSender) MarkDelivered(_ context.Context, id string, attempt int, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	r := f.row(id)
 	r.DeliveredAt, r.Attempt = &now, attempt
 	f.delivered[id] = attempt
@@ -70,6 +97,8 @@ func (f *fakeSender) MarkDelivered(_ context.Context, id string, attempt int, no
 }
 
 func (f *fakeSender) RescheduleDelivery(_ context.Context, id string, attempt int, next time.Time, msg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	r := f.row(id)
 	r.Attempt, r.NextAttemptAt, r.Error = attempt, next, msg
 	f.resched[id] = next
@@ -77,6 +106,8 @@ func (f *fakeSender) RescheduleDelivery(_ context.Context, id string, attempt in
 }
 
 func (f *fakeSender) FailDelivery(_ context.Context, id string, attempt int, now time.Time, msg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	r := f.row(id)
 	r.FailedAt, r.Attempt, r.Error = &now, attempt, msg
 	f.failed[id] = msg
@@ -84,6 +115,8 @@ func (f *fakeSender) FailDelivery(_ context.Context, id string, attempt int, now
 }
 
 func (f *fakeSender) EnqueueRepeats(context.Context, time.Time) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.repeats++
 	return 0, nil
 }
@@ -125,10 +158,11 @@ func TestDispatcherBackoffAndOrder(t *testing.T) {
 	if next := f.resched["down"]; !next.Equal(now.Add(2 * time.Minute)) {
 		t.Fatalf("second backoff = %v", next)
 	}
-	// third try succeeds, then up follows in the same pass order
+	// third try succeeds, then up follows in the next pass
 	now = now.Add(3 * time.Minute)
 	sent, _, _ = d.RunOnce(context.Background())
-	if sent != 2 || f.delivered["down"] != 3 || f.delivered["up"] != 1 {
+	again, _, _ := d.RunOnce(context.Background())
+	if sent != 1 || again != 1 || f.delivered["down"] != 3 || f.delivered["up"] != 1 {
 		t.Fatalf("recovery pass: sent=%d delivered=%v", sent, f.delivered)
 	}
 }
@@ -169,5 +203,33 @@ func TestDispatcherRunStops(t *testing.T) {
 	}
 	if f.repeats < 2 {
 		t.Fatalf("expected several passes, got %d", f.repeats)
+	}
+}
+
+func TestDispatcherHangingChannelHoldsUpNobodyElse(t *testing.T) {
+	now := time.Now()
+	rows := []domain.Delivery{}
+	for _, id := range []string{"h1", "h2", "h3"} {
+		rows = append(rows, domain.Delivery{ID: id, MonitorID: id, ChannelID: "dead", NextAttemptAt: now, CreatedAt: now})
+	}
+	rows = append(rows, domain.Delivery{ID: "ok", MonitorID: "x", ChannelID: "fine", NextAttemptAt: now, CreatedAt: now})
+	f := newFake(rows...)
+	f.hang = "dead"
+	d := NewDispatcher(f, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	d.Interval, d.SendTimeout = 5*time.Millisecond, 300*time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	_ = d.Run(ctx)
+	if len(f.sent) != 1 || f.sent[0] != "ok" {
+		t.Fatalf("the healthy channel must be served while the other hangs: sent %v", f.sent)
+	}
+	if len(f.resched) != 0 {
+		t.Fatalf("an attempt cut short by a stop must not count: %v", f.resched)
+	}
+	// a send that times out ends the channel's turn
+	d.SendTimeout = 10 * time.Millisecond
+	_, _, _ = d.RunOnce(context.Background())
+	if len(f.resched) != 1 {
+		t.Fatalf("one timed-out attempt per turn, got %v", f.resched)
 	}
 }

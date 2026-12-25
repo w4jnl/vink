@@ -47,3 +47,16 @@ func (s *Service) MetricPendingDeliveries(ctx context.Context) (int, error) {
 	n, err := s.db.Read().CountPendingDeliveries(ctx)
 	return int(n), err
 }
+
+// metricLabels names an org and a project by slug: a project's slug alone
+// is unique only within its org. An id stands in for a row that is gone.
+func (s *Service) metricLabels(ctx context.Context, orgID, projectID string) (org, project string) {
+	org, project = orgID, projectID
+	if o, err := s.OrgByID(ctx, orgID); err == nil {
+		org = o.Slug
+	}
+	if p, err := s.ProjectByID(ctx, projectID); err == nil {
+		project = p.Slug
+	}
+	return org, project
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"net"
 	"os"
 	"time"
@@ -15,9 +16,9 @@ import (
 	"github.com/w4jnl/vink/internal/domain"
 )
 
-// ICMP pings a host over an unprivileged datagram socket. Where the
-// kernel forbids that (Linux without CAP_NET_RAW and outside
-// net.ipv4.ping_group_range) the attempt fails with a reason that says so.
+// ICMP pings a host over an unprivileged datagram socket, which Linux
+// allows by net.ipv4.ping_group_range, or else over a raw one, which it
+// allows by CAP_NET_RAW. With neither the attempt fails and says so.
 type ICMP struct{}
 
 func (ICMP) Kind() domain.Kind { return domain.KindICMP }
@@ -41,20 +42,29 @@ func (ICMP) Check(ctx context.Context, spec *domain.PullSpec, env Env) Result {
 			break
 		}
 	}
-	network, listen, proto := "udp4", "0.0.0.0", ipv4.ICMPTypeEcho.Protocol()
+	network, raw, listen, proto := "udp4", "ip4:icmp", "0.0.0.0", ipv4.ICMPTypeEcho.Protocol()
 	var echoType icmp.Type = ipv4.ICMPTypeEcho
 	if ip.To4() == nil {
-		network, listen, proto = "udp6", "::", ipv6.ICMPTypeEchoRequest.Protocol()
+		network, raw, listen, proto = "udp6", "ip6:ipv6-icmp", "::", ipv6.ICMPTypeEchoRequest.Protocol()
 		echoType = ipv6.ICMPTypeEchoRequest
 	}
+	var dst net.Addr = &net.UDPAddr{IP: ip}
+	id := os.Getpid() & 0xffff
 	pc, err := icmp.ListenPacket(network, listen)
+	isRaw := false
+	if err != nil {
+		if rc, rerr := icmp.ListenPacket(raw, listen); rerr == nil {
+			// a raw socket sees every reply to this host, so the id must be
+			// this attempt's own; on a datagram socket the kernel sets it
+			pc, err, isRaw = rc, nil, true
+			dst, id = &net.IPAddr{IP: ip}, rand.IntN(1<<16) //nolint:gosec // G404: tells replies apart, it is no secret
+		}
+	}
 	if err != nil {
 		return fail("icmp unavailable: " + err.Error() + "; needs CAP_NET_RAW or net.ipv4.ping_group_range")
 	}
 	defer func() { _ = pc.Close() }()
-	dst := &net.UDPAddr{IP: ip}
 	env.Out.Observe("icmp", ip.String())
-	id := os.Getpid() & 0xffff
 	perPacket := spec.Timeout.Std() / time.Duration(i.Count)
 	if perPacket < 200*time.Millisecond {
 		perPacket = 200 * time.Millisecond
@@ -88,7 +98,7 @@ func (ICMP) Check(ctx context.Context, spec *domain.PullSpec, env Env) Result {
 				continue
 			}
 			echo, ok := rm.Body.(*icmp.Echo)
-			if ok && (rm.Type == ipv4.ICMPTypeEchoReply || rm.Type == ipv6.ICMPTypeEchoReply) && echo.Seq == seq {
+			if ok && (rm.Type == ipv4.ICMPTypeEchoReply || rm.Type == ipv6.ICMPTypeEchoReply) && echo.Seq == seq && (!isRaw || echo.ID == id) {
 				received++
 				rtts = append(rtts, float64(time.Since(start).Microseconds())/1000)
 				break

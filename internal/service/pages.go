@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ func idsJSON(ids []string) string {
 // hash; an empty password keeps the current hash on a private page. The
 // page's owner (OrgID, ProjectID) must be set first: validation depends on
 // whether it is an org's page.
-func preparePage(p *domain.StatusPage, password, currentHash string) error {
+func (s *Service) preparePage(p *domain.StatusPage, password, currentHash string) error {
 	p.Normalize()
 	switch {
 	case p.Public:
@@ -64,7 +65,27 @@ func preparePage(p *domain.StatusPage, password, currentHash string) error {
 	default:
 		p.PasswordHash = currentHash
 	}
-	return p.Validate()
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if s.OwnHost(p.CustomDomain) {
+		return validation("custom_domain", p.CustomDomain+" is the address of vink itself; a status page needs a host name of its own")
+	}
+	return nil
+}
+
+// OwnHost reports whether host is the one vink itself is reached at, by
+// server.base_url or ping.base_url. No status page may take it over.
+func (s *Service) OwnHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, base := range []string{s.cfg.BaseURL, s.cfg.PingBaseURL} {
+		if u, err := url.Parse(base); err == nil && strings.EqualFold(u.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateStatusPage adds a page; the slug is unique across the instance.
@@ -73,7 +94,7 @@ func (s *Service) CreateStatusPage(ctx context.Context, sc domain.Scope, p *doma
 		return nil, err
 	}
 	p.OrgID, p.ProjectID = sc.OrgID, sc.ProjectID
-	if err := preparePage(p, password, ""); err != nil {
+	if err := s.preparePage(p, password, ""); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -142,7 +163,7 @@ func (s *Service) UpdateStatusPage(ctx context.Context, sc domain.Scope, slug st
 	if next.Slug == "" {
 		next.Slug = cur.Slug
 	}
-	if err := preparePage(&next, password, cur.PasswordHash); err != nil {
+	if err := s.preparePage(&next, password, cur.PasswordHash); err != nil {
 		return nil, err
 	}
 	var out *domain.StatusPage

@@ -184,23 +184,6 @@ func (s *Service) History(ctx context.Context, sc domain.Scope, slug string, p H
 	return res, nil
 }
 
-// ObservationsSince returns observations from since on, oldest first, for
-// timelines.
-func (s *Service) ObservationsSince(ctx context.Context, sc domain.Scope, m *domain.Monitor, since time.Time) ([]*domain.Observation, error) {
-	if err := requireProject(sc); err != nil {
-		return nil, err
-	}
-	rows, err := s.db.Read().ListObservationsSince(ctx, db.ListObservationsSinceParams{ProjectID: sc.ProjectID, MonitorID: m.ID, At: domain.Millis(since)})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*domain.Observation, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, observationFromRow(r))
-	}
-	return out, nil
-}
-
 // Observation returns one observation of the scope's project.
 func (s *Service) Observation(ctx context.Context, sc domain.Scope, id string) (*domain.Observation, error) {
 	if err := requireProject(sc); err != nil {

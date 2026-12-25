@@ -1041,11 +1041,10 @@ func TestAPIUnderAPath(t *testing.T) {
 	}
 }
 
-// TestProxyRefusalIsUnauthorized: a trusted proxy identity vink refuses
-// (here a disabled account) is a 401 on the API, saying why.
-func TestProxyRefusalIsUnauthorized(t *testing.T) {
+// TestProxyIdentityIsNotReadHere: the API takes keys and sessions; a
+// valid identity from a trusted proxy counts for nothing.
+func TestProxyIdentityIsNotReadHere(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Default().Auth
 	cfg.Proxy.Enabled = true
@@ -1058,8 +1057,7 @@ func TestProxyRefusalIsUnauthorized(t *testing.T) {
 	mux := http.NewServeMux()
 	New(e.svc, authn, quiet).Mount(mux)
 	srv := middleware.Chain(mux, middleware.RequestID)
-	bob, _ := e.svc.EnsureProxyUser(ctx, "bob", "", "")
-	if err := e.svc.SetUserDisabled(ctx, domain.Scope{InstanceAdmin: true, Role: domain.RoleOwner, Actor: "test"}, bob.ID, true); err != nil {
+	if _, err := e.svc.EnsureProxyUser(context.Background(), "bob", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/api/v1/me", nil)
@@ -1068,7 +1066,110 @@ func TestProxyRefusalIsUnauthorized(t *testing.T) {
 	req.Header.Set("Remote-User", "bob")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
-	if rec.Code != 401 || !strings.Contains(rec.Body.String(), "the account bob is disabled") {
-		t.Fatalf("disabled through the proxy: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != 401 {
+		t.Fatalf("identity headers on the API: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTOTPRequiredHoldsOnTheAPI(t *testing.T) {
+	e := newEnv(t)
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Default().Auth
+	cfg.Local.TOTP = "required"
+	authn, err := auth.New(e.svc, cfg, "http://localhost:8080", quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	New(e.svc, authn, quiet).Mount(mux)
+	req := httptest.NewRequest("GET", "/api/v1/me", nil)
+	req.AddCookie(e.cookie)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "two-factor") {
+		t.Fatalf("a session without two-factor: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPatchReplacesNamedFieldsWhole(t *testing.T) {
+	e := newEnv(t)
+	e.createMonitor("job")
+	r := e.key(e.rw, "PATCH", "/monitors/job", `{"schedule":{"cron":"0 3 * * *"}}`)
+	var m MonitorOut
+	r.json(t, &m)
+	if r.code != 200 || m.Schedule.Cron != "0 3 * * *" || m.Schedule.Period != 0 || m.Grace.String() != "5m" {
+		t.Fatalf("period to cron: %d %s", r.code, r.body)
+	}
+	if r := e.key(e.rw, "PATCH", "/monitors/job", `{"graec":"45m"}`); r.code != 400 || !strings.Contains(string(r.body), "graec") {
+		t.Fatalf("a typo: %d %s", r.code, r.body)
+	}
+	web := map[string]any{"slug": "web", "kind": "http", "interval": "1m", "http": map[string]any{"url": "https://a.example", "headers": map[string]string{"Authorization": "Bearer t0ken"}, "body": "s3cret"}}
+	if r := e.key(e.rw, "POST", "/monitors", web); r.code != 201 || !strings.Contains(string(r.body), "t0ken") {
+		t.Fatalf("create: %d %s", r.code, r.body)
+	}
+	// who may not edit sees that there are headers and a body, not what is in them
+	for _, path := range []string{"/monitors/web", "/monitors", "/export"} {
+		r := e.key(e.ro, "GET", path, nil)
+		if r.code != 200 || strings.Contains(string(r.body), "t0ken") || strings.Contains(string(r.body), "s3cret") || !strings.Contains(string(r.body), "Authorization") {
+			t.Errorf("read-only %s: %d %s", path, r.code, r.body)
+		}
+	}
+	if r := e.key(e.rw, "GET", "/monitors/web", nil); !strings.Contains(string(r.body), "t0ken") {
+		t.Errorf("an editor sees the values: %s", r.body)
+	}
+	// a new url does not carry the old credentials along
+	if r := e.key(e.rw, "PATCH", "/monitors/web", `{"http":{"url":"https://b.example"}}`); r.code != 200 || strings.Contains(string(r.body), "t0ken") {
+		t.Fatalf("patch http: %d %s", r.code, r.body)
+	}
+}
+
+func TestIncidentsPage(t *testing.T) {
+	e := newEnv(t)
+	ping := func(slug string, sig domain.Signal) {
+		t.Helper()
+		p, err := e.svc.ProjectByID(context.Background(), e.project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tgt, err := e.svc.ResolvePing(context.Background(), p.PingKey, slug, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.svc.RecordPing(context.Background(), tgt, service.PingObservation{Signal: sig}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.createMonitor("a")
+	e.createMonitor("b")
+	for range 3 {
+		ping("a", domain.SignalFail)
+		ping("a", domain.SignalOK)
+	}
+	ping("a", domain.SignalFail)
+	ping("b", domain.SignalFail)
+	seen, cursor, pages := map[string]bool{}, "", 0
+	for {
+		r := e.key(e.ro, "GET", "/incidents?limit=1&cursor="+cursor, nil)
+		var out struct {
+			Items      []IncidentOut `json:"items"`
+			NextCursor *string       `json:"next_cursor"`
+		}
+		r.json(t, &out)
+		for _, i := range out.Items {
+			if seen[i.ID] || i.Open != (len(seen) < 2) {
+				t.Fatalf("page %d: %+v after %d others", pages, i, len(seen))
+			}
+			seen[i.ID] = true
+		}
+		if pages++; out.NextCursor == nil || pages > 9 {
+			break
+		}
+		cursor = *out.NextCursor
+	}
+	if len(seen) != 5 {
+		t.Fatalf("%d incidents over %d pages, want 5", len(seen), pages)
+	}
+	if r := e.key(e.ro, "GET", "/incidents?cursor=xx", nil); r.code != 400 {
+		t.Errorf("bad cursor: %d", r.code)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -70,7 +71,8 @@ func RealIP(trustedCIDRs []string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := peerIP(r.RemoteAddr)
 			if ip != nil && trusted(ip) {
-				if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+				// a proxy may add a line of its own: the last one counts, not the first
+				if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
 					hops := strings.Split(xff, ",")
 					for i := len(hops) - 1; i >= 0; i-- {
 						cand := net.ParseIP(strings.TrimSpace(hops[i]))
@@ -120,6 +122,13 @@ func ClientIP(r *http.Request) string {
 	}
 	return r.RemoteAddr
 }
+
+// secretPath matches the routes that carry a live credential in the path:
+// reset and invite links, acknowledge links and ping keys.
+var secretPath = regexp.MustCompile(`/(reset|invite|a|ping)/[^/]+`)
+
+// LogPath is a request path as logs may show it, without its credential.
+func LogPath(p string) string { return secretPath.ReplaceAllString(p, "/$1/***") }
 
 // LogFields is filled by inner middleware (auth sets org, project and
 // user) and read by the request logger when the response is done.
@@ -260,7 +269,7 @@ func Logger(log *slog.Logger) func(http.Handler) http.Handler {
 				sw.status = http.StatusOK
 			}
 			attrs := []slog.Attr{
-				slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", sw.status),
+				slog.String("method", r.Method), slog.String("path", LogPath(r.URL.Path)), slog.Int("status", sw.status),
 				slog.Int64("dur_ms", time.Since(startAt).Milliseconds()), slog.String("req_id", GetRequestID(r.Context())),
 				slog.String("ip", ClientIP(r)), slog.Int("bytes", sw.bytes),
 			}
@@ -282,7 +291,7 @@ func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Error("panic", "err", rec, "req_id", GetRequestID(r.Context()), "path", r.URL.Path, "stack", string(debug.Stack()))
+					log.Error("panic", "err", rec, "req_id", GetRequestID(r.Context()), "path", LogPath(r.URL.Path), "stack", string(debug.Stack()))
 					http.Error(w, "internal server error", http.StatusInternalServerError)
 				}
 			}()

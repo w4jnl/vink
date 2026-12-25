@@ -164,7 +164,8 @@ func (s *Service) RecordAgentResult(ctx context.Context, agent *domain.Agent, r 
 		return fmt.Errorf("agent result without an agent or monitor")
 	}
 	now := s.now()
-	if r.At.IsZero() {
+	// an agent whose clock runs ahead would push the next check into the future
+	if r.At.IsZero() || r.At.After(now.Add(time.Minute)) {
 		r.At = now
 	}
 	source := "agent:" + agent.Name
@@ -226,11 +227,8 @@ func (s *Service) RecordAgentResult(ctx context.Context, agent *domain.Agent, r 
 		return err
 	}
 	if s.metrics != nil {
-		project := m.ProjectID
-		if p, err := s.ProjectByID(ctx, m.ProjectID); err == nil {
-			project = p.Slug
-		}
-		s.metrics.Checks.WithLabelValues(project, string(m.Kind), strconv.FormatBool(r.OK)).Inc()
+		org, project := s.metricLabels(ctx, m.OrgID, m.ProjectID)
+		s.metrics.Checks.WithLabelValues(org, project, string(m.Kind), strconv.FormatBool(r.OK)).Inc()
 		s.metrics.CheckLatency.WithLabelValues(string(m.Kind)).Observe(float64(r.LatencyMs) / 1000)
 	}
 	if decision.Changed {

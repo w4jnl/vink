@@ -26,9 +26,16 @@ func deliveryFromRow(r db.Delivery) domain.Delivery {
 	}
 }
 
-// DueDeliveries lists outbox rows whose next attempt is due.
-func (s *Service) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]domain.Delivery, error) {
-	rows, err := s.db.Read().ListDueDeliveries(ctx, db.ListDueDeliveriesParams{NextAttemptAt: domain.Millis(now), Limit: int64(limit)})
+// DueChannels lists the channels that have an outbox row due.
+func (s *Service) DueChannels(ctx context.Context, now time.Time) ([]string, error) {
+	return s.db.Read().ListDueDeliveryChannels(ctx, domain.Millis(now))
+}
+
+// DueDeliveries lists a channel's outbox rows whose next attempt is due.
+// A row waits while an earlier one for the same monitor is pending, so an
+// up never overtakes its down.
+func (s *Service) DueDeliveries(ctx context.Context, channelID string, now time.Time, limit int) ([]domain.Delivery, error) {
+	rows, err := s.db.Read().ListDueDeliveries(ctx, db.ListDueDeliveriesParams{ChannelID: channelID, NextAttemptAt: domain.Millis(now), Limit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -37,13 +44,6 @@ func (s *Service) DueDeliveries(ctx context.Context, now time.Time, limit int) (
 		out = append(out, deliveryFromRow(r))
 	}
 	return out, nil
-}
-
-// EarlierPending counts undelivered rows for the same monitor and channel
-// created before `before`, so an up never overtakes its down.
-func (s *Service) EarlierPending(ctx context.Context, d domain.Delivery) (int, error) {
-	n, err := s.db.Read().CountEarlierPendingDeliveries(ctx, db.CountEarlierPendingDeliveriesParams{MonitorID: d.MonitorID, ChannelID: d.ChannelID, CreatedAt: domain.Millis(d.CreatedAt)})
-	return int(n), err
 }
 
 // MarkDelivered records success.
