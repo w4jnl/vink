@@ -178,7 +178,7 @@ func (a *API) createMonitor(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := a.svc.CreateMonitor(r.Context(), sc, in.toDomain())
+	m, err := a.svc.CreateMonitor(r.Context(), sc, in.ToDomain())
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func (a *API) updateMonitor(w http.ResponseWriter, r *http.Request, in MonitorIn
 	if err != nil {
 		return err
 	}
-	m, err := a.svc.UpdateMonitor(ctx, sc, r.PathValue("slug"), in.toDomain())
+	m, err := a.svc.UpdateMonitor(ctx, sc, r.PathValue("slug"), in.ToDomain())
 	if err != nil {
 		return err
 	}

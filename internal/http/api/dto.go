@@ -5,65 +5,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/w4jnl/vink/internal/apply"
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/service"
 )
 
-// MonitorIn is the monitor representation on input; the YAML form is the
-// same. Kind-specific fields sit at the top level.
-type MonitorIn struct {
-	Slug              string           `json:"slug"`
-	Name              string           `json:"name"`
-	Kind              domain.Kind      `json:"kind"`
-	Tags              []string         `json:"tags"`
-	Schedule          *domain.Schedule `json:"schedule"`
-	Timezone          string           `json:"timezone"`
-	Tolerance         domain.Duration  `json:"tolerance"`
-	Grace             domain.Duration  `json:"grace"`
-	MaxRuntime        domain.Duration  `json:"max_runtime"`
-	FailureThreshold  int              `json:"failure_threshold"`
-	RecoveryThreshold int              `json:"recovery_threshold"`
-	Methods           []string         `json:"methods"`
-	BodyLimit         int64            `json:"body_limit"`
-	// Pull kinds: http, tcp, dns, tls, icmp.
-	Interval domain.Duration   `json:"interval"`
-	Timeout  domain.Duration   `json:"timeout"`
-	Confirm  *domain.Confirm   `json:"confirm"`
-	Location string            `json:"location"`
-	HTTP     *domain.HTTPCheck `json:"http"`
-	TCP      *domain.TCPCheck  `json:"tcp"`
-	DNS      *domain.DNSCheck  `json:"dns"`
-	TLS      *domain.TLSCheck  `json:"tls"`
-	ICMP     *domain.ICMPCheck `json:"icmp"`
-}
+// MonitorIn is the monitor representation on input: the same flat form
+// as in the apply file.
+type MonitorIn = apply.Monitor
 
-func (in MonitorIn) toDomain() *domain.Monitor {
-	m := &domain.Monitor{Slug: in.Slug, Name: in.Name, Kind: in.Kind, Tags: in.Tags}
-	if m.Kind == "" {
-		m.Kind = domain.KindHeartbeat
-	}
-	if m.Kind.IsPull() {
-		spec := &domain.PullSpec{
-			Interval: in.Interval, Timeout: in.Timeout, FailureThreshold: in.FailureThreshold, RecoveryThreshold: in.RecoveryThreshold,
-			Location: in.Location, HTTP: in.HTTP, TCP: in.TCP, DNS: in.DNS, TLS: in.TLS, ICMP: in.ICMP,
-		}
-		if in.Confirm != nil {
-			spec.Confirm = *in.Confirm
-		}
-		m.Pull = spec
-		return m
-	}
-	spec := &domain.HeartbeatSpec{
-		Timezone: in.Timezone, Tolerance: in.Tolerance, Grace: in.Grace, MaxRuntime: in.MaxRuntime, FailureThreshold: in.FailureThreshold,
-		RecoveryThreshold: in.RecoveryThreshold, Methods: in.Methods, BodyLimit: in.BodyLimit,
-	}
-	if in.Schedule != nil {
-		spec.Schedule = *in.Schedule
-	}
-	m.Heartbeat = spec
-	return m
-}
-
+// monitorInFrom is a stored monitor in full, for PATCH to start from;
+// apply.MonitorFrom leaves defaults out.
 func monitorInFrom(m *domain.Monitor) MonitorIn {
 	in := MonitorIn{Slug: m.Slug, Name: m.Name, Kind: m.Kind, Tags: m.Tags}
 	if s := m.Heartbeat; s != nil {
