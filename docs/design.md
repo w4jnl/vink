@@ -224,7 +224,7 @@ The API is the product's real interface: the CLI is a client of it, the web UI c
 | `GET /api/v1/monitors/{slug}` | full monitor incl. current state, `next_due_at`, ping URL |
 | `PUT /api/v1/monitors/{slug}` | full replace; `PATCH` merges top-level fields |
 | `DELETE /api/v1/monitors/{slug}` |  |
-| `POST /api/v1/monitors/{slug}/pause` · `/resume` · `/check` | `check` runs a pull monitor now and returns the observation |
+| `POST /api/v1/monitors/{slug}/pause` · `/resume` · `/check` | `check` runs a pull monitor now, retries included, and returns the monitor. The run outlives the request, so a caller who leaves loses nothing; a check that takes longer than 45 s is answered with 202 and the monitor as it was, and a second request joins the run under way |
 | `GET /api/v1/monitors/{slug}/observations?since=&until=&kind=&cursor=` | newest first; `kind` is `ok`, `fail` (fail pings, non-zero exits, run timeouts, failed and confirming checks) or `run` (start and log); `?body=1` on a single observation returns the stored body |
 | `GET /api/v1/monitors/{slug}/events?since=&until=&cursor=` | state flips, newest first, paged like observations |
 | `GET /api/v1/incidents?open=1` · `POST /api/v1/incidents/{id}/ack` · `PUT /api/v1/incidents/{id}/note` | the note takes `{"note": "…"}`, empty clears it; same role as ack |
@@ -345,7 +345,7 @@ One binary, three personalities: `vink serve` runs the server, `vink agent` runs
 | `vink pages [--org o]` | the status pages in reach: slug, title, whose it is, public or password, URL. Pages are made with `apply` or in the web UI |
 | `vink get <slug>` | monitor detail + last 10 events |
 | `vink logs <slug> [-n 50] [--follow]` | observations newest first; `--follow` polls every 5 s |
-| `vink pause <slug>` · `vink resume <slug>` · `vink check <slug>` · `vink ack <incident> [--note "…"]` | actions |
+| `vink pause <slug>` · `vink resume <slug>` · `vink check <slug>` · `vink ack <incident> [--note "…"]` | actions; `check` waits for the result, and says so when it takes longer than 45 s |
 | `vink import healthchecks -f checks.json` · `vink import kuma -f backup.json` `[-o vink.yaml | --apply [--dry-run]]` | phase 2; converts a Healthchecks API listing or an Uptime Kuma backup into an apply file, listing what vink cannot carry over |
 | `vink apply -f vink.yaml [--dry-run] [--prune]` | declarative config; prints the diff; exit 1 on validation error, 2 on server error |
 | `vink export [-o vink.yaml] [--org slug]` | round-trips with apply; `--org` writes every project of the org as one file and needs a context with an org key |

@@ -111,6 +111,54 @@ func TestRunCheckDrivesPullState(t *testing.T) {
 	}
 }
 
+// TestCheckNowOutlivesItsCaller: a check now whose caller leaves, or
+// waits no longer, runs to its end and is stored; a second one meanwhile
+// joins it.
+func TestCheckNowOutlivesItsCaller(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave bool // the caller goes away; else the wait runs out
+	}{{"the caller leaves", true}, {"the wait runs out", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			withChecker(t, f)
+			asked, answer := make(chan struct{}, 10), make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				asked <- struct{}{}
+				<-answer
+			}))
+			defer srv.Close()
+			bg := context.Background()
+			if _, err := f.svc.CreateMonitor(bg, f.member, &domain.Monitor{Slug: "web", Kind: domain.KindHTTP, Pull: &domain.PullSpec{HTTP: &domain.HTTPCheck{URL: srv.URL}}}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(bg)
+			defer cancel()
+			if tc.leave {
+				go func() { <-asked; cancel() }()
+			} else {
+				f.svc.checkRuns.wait = 50 * time.Millisecond
+			}
+			m, finished, err := f.svc.StartCheckNow(ctx, f.member, "web")
+			if err != nil || finished || m.State != domain.StateNew {
+				t.Fatalf("first: %+v %v %v", m, finished, err)
+			}
+			f.svc.checkRuns.wait = 10 * time.Second
+			time.AfterFunc(50*time.Millisecond, func() { close(answer) })
+			m, finished, err = f.svc.StartCheckNow(bg, f.member, "web")
+			if err != nil || !finished || m.State != domain.StateUp {
+				t.Fatalf("second: %+v %v %v", m, finished, err)
+			}
+			if obs, _ := f.svc.ListObservations(bg, f.member, "web", HistoryPage{Limit: 10}); len(obs) != 1 || !obs[0].OK {
+				t.Fatalf("one run, stored once: %+v", obs)
+			}
+			if len(f.svc.checkRuns.byID) != 0 {
+				t.Error("the run is still listed")
+			}
+		})
+	}
+}
+
 func TestCheckNowRules(t *testing.T) {
 	f := newFixture(t)
 	withChecker(t, f)

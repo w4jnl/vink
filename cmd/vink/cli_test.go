@@ -477,6 +477,40 @@ func TestCheckCommand(t *testing.T) {
 	}
 }
 
+// TestCheckWaitsLongerThanOtherCommands: a check with retries takes up to
+// 40 s by default, past the client's usual ten; and one still running when
+// the server answers is said to be.
+func TestCheckWaitsLongerThanOtherCommands(t *testing.T) {
+	e := newCLIEnv(t)
+	if checkTimeout <= 60*time.Second {
+		t.Fatalf("checkTimeout %v: the server may take a minute", checkTimeout)
+	}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/monitors/web/check" {
+			t.Errorf("asked %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"slug":"web","state":"up"}`))
+	}))
+	defer slow.Close()
+	t.Setenv("VINK_SERVER", slow.URL)
+	if out, errs, code := e.run("", "check", "web"); code != 0 || out != "checking web: still running; vink get web shows the result\n" {
+		t.Fatalf("accepted: %d %q %s", code, out, errs)
+	}
+	if testing.Short() {
+		return
+	}
+	hangs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(10500 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"slug":"web","state":"down"}`))
+	}))
+	defer hangs.Close()
+	t.Setenv("VINK_SERVER", hangs.URL)
+	if out, errs, code := e.run("", "check", "web"); code != 0 || out != "checked web: down\n" {
+		t.Fatalf("after ten seconds: %d %q %s", code, out, errs)
+	}
+}
+
 func TestApplyAndExport(t *testing.T) {
 	e := newCLIEnv(t)
 	dir := t.TempDir()

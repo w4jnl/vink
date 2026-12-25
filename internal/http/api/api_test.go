@@ -486,6 +486,17 @@ func TestPullMonitorAPI(t *testing.T) {
 	if m.State != domain.StateUp || m.LastOkAt == nil {
 		t.Fatalf("after check: %s", checked.body)
 	}
+	// a check that outlasts the request is accepted, not an error
+	e.svc.SetCheckNow(func(ctx context.Context, _ string) error { <-ctx.Done(); return nil })
+	leaving, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	slow := e.do("POST", Prefix+"/monitors/api/check", nil, func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+e.rw)
+		*r = *r.WithContext(leaving)
+	})
+	if slow.code != 202 || !strings.Contains(string(slow.body), `"slug":"api"`) {
+		t.Fatalf("slow check: %d %s", slow.code, slow.body)
+	}
 	if r := e.key(e.ro, "POST", "/monitors/api/check", nil); r.code != 403 {
 		t.Fatalf("ro key: %d", r.code)
 	}

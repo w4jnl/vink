@@ -767,7 +767,7 @@ paths:
       responses: {"204": {description: Revoked.}, "403": {description: A read-only key.}, "404": {description: Unknown or already revoked.}}
   /monitors/{slug}/check:
     parameters: [{$ref: "#/components/parameters/slug"}]
-    post: {summary: Run a pull monitor's check now and return it, responses: {"200": {description: The monitor after the attempt.}, "422": {description: Not a pull monitor, or paused.}}}
+    post: {summary: Run a pull monitor's check now and return it, responses: {"200": {description: The monitor after the attempt.}, "202": {description: "The check takes longer than 45 seconds and goes on; the monitor as it was before. The result shows in its observations."}, "422": {description: Not a pull monitor, or paused.}}}
   /monitors/{slug}/observations:
     parameters: [{$ref: "#/components/parameters/slug"}]
     get:

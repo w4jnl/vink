@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -261,6 +262,11 @@ func newLogsCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
+// checkTimeout is how long vink check waits for its answer: the server
+// gives one within 45 s, also when the target hangs, and an older server
+// within 60.
+const checkTimeout = 65 * time.Second
+
 func newActionCmd(g *globals, use, short, verb string) *cobra.Command {
 	f := &clientFlags{g: g}
 	cmd := &cobra.Command{
@@ -272,9 +278,19 @@ func newActionCmd(g *globals, use, short, verb string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if verb == "check" {
+				c.HTTP.Timeout = checkTimeout
+			}
 			var m monitor
-			if err := c.Do(cmd.Context(), "POST", "/monitors/"+url.PathEscape(args[0])+"/"+verb, nil, &m); err != nil {
+			_, status, err := c.DoStatus(cmd.Context(), "POST", "/monitors/"+url.PathEscape(args[0])+"/"+verb, nil, &m)
+			if err != nil {
 				return err
+			}
+			if verb == "check" && status == http.StatusAccepted {
+				if !f.quiet {
+					fmt.Fprintf(cmd.OutOrStdout(), "checking %s: still running; vink get %s shows the result\n", m.Slug, m.Slug)
+				}
+				return nil
 			}
 			if !f.quiet {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s %s: %s\n", map[string]string{"pause": "paused", "resume": "resumed", "check": "checked"}[verb], m.Slug, m.State)

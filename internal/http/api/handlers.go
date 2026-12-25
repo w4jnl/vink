@@ -292,7 +292,8 @@ func (a *API) setPaused(w http.ResponseWriter, r *http.Request, paused bool) err
 	return nil
 }
 
-// checkMonitor runs a pull monitor now and returns it fresh.
+// checkMonitor runs a pull monitor now and returns it fresh, or as it was
+// with a 202 when the check takes longer than the request may.
 func (a *API) checkMonitor(w http.ResponseWriter, r *http.Request) error {
 	sc := scope(r)
 	ctx := r.Context()
@@ -300,11 +301,15 @@ func (a *API) checkMonitor(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := a.svc.CheckNow(ctx, sc, r.PathValue("slug"))
+	m, finished, err := a.svc.StartCheckNow(ctx, sc, r.PathValue("slug"))
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	status := http.StatusOK
+	if !finished {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
 	return nil
 }
 
