@@ -313,7 +313,7 @@ admin › API keys or with `vink admin key create`).
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
 | `vink admin backup --out <file>` | a consistent copy of the database with VACUUM INTO |
 | `vink migrate up\|down\|status\|new\|dump` | migrations; `dump` writes `db/schema.sql` |
-| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope |
+| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope. `VINK_SERVER` with `VINK_KEY` replaces the current context, and `--context` wins over both |
 | `vink ls [--tag] [--state]` · `get <slug>` · `logs <slug> [-n] [--follow]` | monitors, one monitor with its last ten events, observations |
 | `vink projects` | each project the key reads, with its monitors by state and its open incidents |
 | `vink uptime [status page] [--days 7\|30\|90] [--tag] [--watch]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `--watch` keeps it on screen and refreshes it; `pages` lists the slugs |

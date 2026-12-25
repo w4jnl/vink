@@ -66,6 +66,14 @@ func TestContextsRoundTrip(t *testing.T) {
 	if !r.FromEnv || r.Server != "http://ci:8080" || r.Key != "vk_ci" {
 		t.Fatalf("resolve env: %+v", r)
 	}
+	// a context asked for by name wins over the environment
+	r, err = again.Resolve("home", func(k string) string { return env[k] })
+	if err != nil || r.FromEnv || r.Name != "home" || r.Key != "vk_x" {
+		t.Fatalf("resolve named with env set: %+v %v", r, err)
+	}
+	if _, err := again.Resolve("nope", func(k string) string { return env[k] }); err == nil {
+		t.Fatal("an unknown name must not fall back to the environment")
+	}
 	if err := again.Remove("work"); err != nil || again.Current != "home" {
 		t.Fatalf("remove: %v current=%s", err, again.Current)
 	}

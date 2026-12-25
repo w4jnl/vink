@@ -21,7 +21,7 @@ type clientFlags struct {
 }
 
 func (f *clientFlags) add(cmd *cobra.Command, readCommand bool) {
-	cmd.Flags().StringVar(&f.context, "context", "", "context name (default: the current one)")
+	cmd.Flags().StringVar(&f.context, "context", "", "context name (default: VINK_SERVER with VINK_KEY, else the current one)")
 	if readCommand {
 		cmd.Flags().BoolVar(&f.asJSON, "json", false, "print the API payload unchanged")
 	}
