@@ -307,8 +307,8 @@ admin › API keys or with `vink admin key create`).
 | `vink serve` | runs the server: migrations, scheduler, dispatcher and HTTP; `--print-config` shows the effective config |
 | `vink agent --server … --token …` | runs a probe agent that connects out to the server |
 | `vink admin init --org <slug> --user <name> --password-stdin` | bootstraps an empty database: instance admin, first org, first project, rw API key |
-| `vink admin org create\|ls` · `org key create\|ls\|revoke` | orgs and org keys (read, export and apply for a whole org) |
-| `vink admin user ls\|create\|promote\|demote\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
+| `vink admin org create\|ls\|set\|rm` · `org key create\|ls\|revoke` | orgs, their names and quotas (`set <slug> --quota-monitors 50`), and org keys (read, export and apply for a whole org); `rm` takes an org without projects |
+| `vink admin user ls\|create\|promote\|demote\|disable\|enable\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
 | `vink admin key create\|ls\|revoke` | instance admin keys for `vink admin` through a context; `create` runs on the server host |
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
 | `vink admin backup --out <file>` | a consistent copy of the database with VACUUM INTO |
