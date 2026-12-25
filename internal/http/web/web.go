@@ -169,6 +169,36 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/settings/ping-key/rotate", h.project(h.rotatePingKey))
 }
 
+// NotFoundPages serves mux, with vink's own 404 page for an address that
+// no route knows. The API, pings and metrics keep their plain answers, as
+// does a method a route does not take.
+func (h *Web) NotFoundPages(mux *http.ServeMux) http.Handler {
+	page := h.public(func(*reqCtx) error { return domain.NotFound("page") })
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && !plainPath(r.URL.Path) {
+			post := *r
+			post.Method = http.MethodPost
+			_, known := mux.Handler(r)
+			_, posts := mux.Handler(&post)
+			if known == "" && posts == "" {
+				page.ServeHTTP(w, r)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// plainPath reports whether machines read what lives at p.
+func plainPath(p string) bool {
+	for _, root := range []string{"/api", "/ping", "/metrics"} {
+		if p == root || strings.HasPrefix(p, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // reqCtx is what every handler gets.
 type reqCtx struct {
 	w         http.ResponseWriter
@@ -178,6 +208,9 @@ type reqCtx struct {
 	org       *domain.Org
 	project   *domain.Project
 	now       time.Time
+	// title, set with a partial, becomes the browser tab's title when
+	// htmx swaps it in.
+	title string
 }
 
 func (c *reqCtx) htmx() bool { return c.r.Header.Get("HX-Request") == "true" }
@@ -189,6 +222,28 @@ func (c *reqCtx) projectPath() string {
 // href puts the deployment's path prefix in front of a path the server
 // writes: every link, redirect and htmx attribute goes through it.
 func (c *reqCtx) href(p string) string { return middleware.Href(c.r, p) }
+
+// page is the address of the page the person is on, prefix included: the
+// request itself for a plain load, the page behind it for a form post or
+// an htmx request, whose own address is a partial or an action.
+func (c *reqCtx) page() string {
+	from := c.r.Header.Get("HX-Current-URL")
+	switch {
+	case !c.htmx() && c.r.Method == http.MethodGet:
+		return c.href(c.r.URL.RequestURI())
+	case from == "":
+		from = c.r.Referer()
+	}
+	if u, err := url.Parse(from); err == nil && strings.HasPrefix(u.Path, "/") {
+		return c.href(u.RequestURI())
+	}
+	return c.href("/")
+}
+
+// loginPath is the sign-in page that comes back to the current page.
+func (c *reqCtx) loginPath() string {
+	return c.href("/login?next=" + url.QueryEscape(c.page()))
+}
 
 func (c *reqCtx) csrf() string {
 	if c.principal == nil {
@@ -283,9 +338,7 @@ func (h *Web) anonymous(c *reqCtx) error {
 			})
 		}
 		if h.authn.LocalEnabled() && c.r.Method == http.MethodGet {
-			next := c.href(c.r.URL.RequestURI())
-			http.Redirect(c.w, c.r, c.href("/login?code=local&next="+url.QueryEscape(next)), http.StatusSeeOther)
-			return nil
+			return h.redirect(c, "/login?code=local&next="+url.QueryEscape(c.page()))
 		}
 		return h.authPage(c, http.StatusForbidden, authPage{
 			Heading: "Not through the proxy",
@@ -297,16 +350,21 @@ func (h *Web) anonymous(c *reqCtx) error {
 		if c.r.Method != http.MethodGet {
 			return domain.ErrUnauthorized
 		}
-		next := c.href(c.r.URL.RequestURI())
-		http.Redirect(c.w, c.r, c.href("/login?next="+url.QueryEscape(next)), http.StatusSeeOther)
-		return nil
+		return h.redirect(c, c.loginPath())
 	}
 	return h.proxyDenied(c)
 }
 
-// fail maps an error to a page.
+// fail maps an error to a page, or to a Notice for htmx (see authPage).
 func (h *Web) fail(c *reqCtx, err error) {
 	switch {
+	case errors.Is(err, errCSRF) && c.htmx():
+		// the person signed in again since the page loaded: vink.js puts
+		// the new token in the page, so the form can be sent once more
+		c.w.Header().Set(auth.CSRFHeader, c.csrf())
+		_ = h.authPage(c, http.StatusForbidden, authPage{Heading: "The form had expired", Lead: "It is ready again: press the button once more."})
+	case errors.Is(err, domain.ErrUnauthorized) && c.htmx():
+		_ = h.authPage(c, http.StatusUnauthorized, authPage{Heading: "You are signed out", Lead: "Nothing was changed. Sign in again in a new tab, then come back and press the button once more.", SignIn: c.loginPath()})
 	case errors.Is(err, errCSRF):
 		_ = h.authPage(c, http.StatusForbidden, authPage{Heading: "The form expired", Lead: err.Error(), Actions: []ui.ButtonProps{{Label: "Reload", Variant: "primary", Href: c.href(c.r.URL.RequestURI())}}})
 	case errors.Is(err, domain.ErrNotFound):
@@ -314,7 +372,7 @@ func (h *Web) fail(c *reqCtx, err error) {
 	case errors.Is(err, domain.ErrForbidden):
 		_ = h.authPage(c, http.StatusForbidden, authPage{Heading: "Not allowed", Lead: "Your role does not allow this.", Actions: []ui.ButtonProps{{Label: "Back", Variant: "primary", Href: c.href("/")}}})
 	case errors.Is(err, domain.ErrUnauthorized):
-		_ = h.authPage(c, http.StatusUnauthorized, authPage{Heading: "Sign in", Lead: "Sign in to continue.", Actions: []ui.ButtonProps{{Label: "Sign in", Variant: "primary", Href: c.href("/login")}}})
+		_ = h.authPage(c, http.StatusUnauthorized, authPage{Heading: "Sign in", Lead: "Sign in to continue.", Actions: []ui.ButtonProps{{Label: "Sign in", Variant: "primary", Href: c.loginPath()}}})
 	default:
 		reqID := middleware.GetRequestID(c.r.Context())
 		h.log.Error("ui error", "err", err, "path", middleware.LogPath(c.r.URL.Path), "req_id", reqID)
@@ -340,9 +398,12 @@ type base struct {
 	Query         string
 	FilterState   string
 	FilterTag     string
-	Down          bool
-	Fill          bool
-	Version       string
+	// LiveSearch is set where the monitor list is on the page, so the
+	// search filters it as you type; elsewhere Enter opens the list.
+	LiveSearch bool
+	Down       bool
+	Fill       bool
+	Version    string
 	// Menu and UserMenu are the top bar's popover panels.
 	Menu     ui.HTML
 	UserMenu ui.HTML
@@ -404,6 +465,12 @@ func (h *Web) menus(c *reqCtx, b *base) {
 		switch {
 		case pick != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = pick.OrgSlug, pick.Slug, c.href("/o/"+pick.OrgSlug+"/p/"+pick.Slug)
+			// the section links lead to that project, so its open count shows
+			if sc, err := h.authn.UserScope(p, &pick.Project); err == nil {
+				if open, err := h.svc.ListIncidents(ctx, sc, true, 0, time.Time{}); err == nil {
+					b.OpenIncidents = len(open)
+				}
+			}
 		case c.org != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = c.org.Slug, "projects", c.href("/projects")
 		default:
@@ -487,9 +554,14 @@ type authPage struct {
 	KV      []kv
 	Note    string
 	Actions []ui.ButtonProps
+	// SignIn is the sign-in link of the htmx Notice.
+	SignIn string
 }
 
 func (h *Web) authPage(c *reqCtx, status int, page authPage) error {
+	if c.htmx() {
+		return h.failNotice(c, status, page)
+	}
 	page.base = h.baseFor(c, page.Heading, "")
 	page.ProjectPath = "" // the auth layout has no top bar
 	page.Fill = true
@@ -502,6 +574,24 @@ func (h *Web) authPage(c *reqCtx, status int, page authPage) error {
 	c.w.WriteHeader(status)
 	_, _ = c.w.Write(out)
 	return nil
+}
+
+// failNotice answers an htmx request that failed: an error Notice, which
+// vink.js puts above what was being done instead of swapping it away.
+func (h *Web) failNotice(c *reqCtx, status int, page authPage) error {
+	extra := ""
+	if page.SignIn != "" {
+		extra = `<p><a class="vk-link" target="_blank" href="` + esc(page.SignIn) + `">Sign in</a></p>`
+	}
+	for _, f := range page.KV {
+		if f.Key == "request" {
+			extra += `<code>request ` + esc(f.Value) + `</code>`
+		}
+	}
+	c.w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	c.w.WriteHeader(status)
+	_, err := c.w.Write([]byte(ui.Notice("error", page.Heading+".", page.Lead, ui.HTML(extra))))
+	return err
 }
 
 // proxyDenied is the 403 for a proxy-mode request without identity.
@@ -582,6 +672,9 @@ func (h *Web) render(c *reqCtx, status int, page, name string, data any) error {
 	out, err := h.tmpl.Render(page, name, data)
 	if err != nil {
 		return err
+	}
+	if name != "layout" && c.title != "" {
+		out = append(out, "<title>"+esc(c.title)+" · vink</title>"...)
 	}
 	c.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if name != "layout" && status == http.StatusOK {

@@ -114,7 +114,7 @@ type userPanel struct {
 }
 
 func (h *Web) instanceData(c *reqCtx, tab string) (instanceData, error) {
-	d := instanceData{base: h.baseFor(c, "Instance", "none"), Tab: tab, TabPath: c.href("/admin/" + tab), Version: version.Version, Flash: c.r.URL.Query().Get("flash"), Tone: "ok"}
+	d := instanceData{base: h.baseFor(c, tabTitle(instanceTabs, tab, "Instance"), "none"), Tab: tab, TabPath: c.href("/admin/" + tab), Version: version.Version, Flash: c.r.URL.Query().Get("flash"), Tone: "ok"}
 	if u, err := url.Parse(h.svc.Config().BaseURL); err == nil {
 		d.Host = u.Host
 	}

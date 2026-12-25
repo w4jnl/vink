@@ -160,6 +160,9 @@ func Chip(p ChipProps) HTML {
 // ObsRowProps is one observation or state change in a monitor's list.
 // A row with facts, a cut message or a body opens in place like AuditRow.
 type ObsRowProps struct {
+	// ID tells the rows apart when a poll morphs the list, so an open one
+	// stays open.
+	ID                                    string
 	State, Clock, Abs, Text, Title, Right string
 	// BodyHref is the body as text; BodyLoad the partial that replaces the
 	// placeholder with the body once the panel scrolls into view.
@@ -204,14 +207,18 @@ func ObsRow(p ObsRowProps) HTML {
 		}
 		body.WriteString(`><pre class="vk-code"><a class="vk-link" href="` + esc(p.BodyHref) + `">Open the body as text</a></pre></div>`)
 	}
+	id := ""
+	if p.ID != "" {
+		id = Attr("id", p.ID)
+	}
 	if body.Len() == 0 {
-		return HTML(`<div class="vk-obs">` + sum.String() + `</div>`)
+		return HTML(`<div class="vk-obs"` + id + `>` + sum.String() + `</div>`)
 	}
 	open := ""
 	if p.Open {
 		open = " open"
 	}
-	return HTML(`<details class="vk-obsrow"` + open + `><summary class="vk-obs">` + sum.String() + `</summary><div class="vk-obsrow__body">` + body.String() + `</div></details>`)
+	return HTML(`<details class="vk-obsrow"` + id + open + `><summary class="vk-obs">` + sum.String() + `</summary><div class="vk-obsrow__body">` + body.String() + `</div></details>`)
 }
 
 // Tag renders a monitor tag.
@@ -343,7 +350,11 @@ func Field(p FieldProps) HTML {
 		if rows == 0 {
 			rows = 3
 		}
-		el = `<textarea class="` + cls + ` vk-input--area"` + attrs + ` rows="` + strconv.Itoa(rows) + `" placeholder="` + esc(p.Placeholder) + `"` + p.Attrs + `>` + esc(p.Value) + `</textarea>`
+		first := "" // HTML drops one line break right after the tag
+		if strings.HasPrefix(p.Value, "\n") || strings.HasPrefix(p.Value, "\r") {
+			first = "\n"
+		}
+		el = `<textarea class="` + cls + ` vk-input--area"` + attrs + ` rows="` + strconv.Itoa(rows) + `" placeholder="` + esc(p.Placeholder) + `"` + p.Attrs + `>` + first + esc(p.Value) + `</textarea>`
 	default:
 		typ := p.Type
 		if typ == "" {
@@ -654,44 +665,57 @@ type TopBarProps struct {
 	SearchAttrs string
 }
 
-// TopBar renders the header.
-func TopBar(p TopBarProps) HTML {
-	org, proj := p.Org, p.Project
+// names are the org and the project, escaped, or the kit's examples.
+func (p TopBarProps) names() (org, proj string) {
+	org, proj = p.Org, p.Project
 	if org == "" {
 		org = "w4j"
 	}
 	if proj == "" {
 		proj = "homelab"
 	}
-	org, proj = esc(org), esc(proj)
+	return esc(org), esc(proj)
+}
+
+func (p TopBarProps) href(id, def string) string {
+	if v, ok := p.Hrefs[id]; ok && v != "" {
+		return esc(v)
+	}
+	return def
+}
+
+// TopNav renders the header's section links with the incident badge, which
+// a poll refreshes on its own.
+func TopNav(p TopBarProps) HTML {
+	org, proj := p.names()
 	cur := p.Section
 	if cur == "" {
 		cur = "monitors"
 	}
 	base := "/o/" + org + "/p/" + proj
-	href := func(id, def string) string {
-		if v, ok := p.Hrefs[id]; ok && v != "" {
-			return esc(v)
-		}
-		return def
-	}
 	link := func(id, label, def, extra string) string {
-		s := `<a class="vk-top__link" href="` + href(id, def) + `"`
+		s := `<a class="vk-top__link" href="` + p.href(id, def) + `"`
 		if cur == id {
 			s += ` aria-current="page"`
 		}
 		return s + ">" + label + extra + "</a>"
 	}
-	user := p.User
-	if user == "" {
-		user = "j"
-	}
-	initial := strings.ToUpper(string([]rune(user)[0]))
 	count := ""
 	if p.Incidents > 0 {
 		n := strconv.Itoa(p.Incidents)
 		count = `<span class="vk-top__count" title="` + n + ` open">` + string(Glyph("down", "")) + n + `</span>`
 	}
+	return HTML(`<nav class="vk-top__nav" aria-label="Project">` + link("monitors", "Monitors", base, "") + link("incidents", "Incidents", base+"/incidents", count) + link("settings", "Settings", base+"/settings/channels", "") + `</nav>`)
+}
+
+// TopBar renders the header.
+func TopBar(p TopBarProps) HTML {
+	org, proj := p.names()
+	user := p.User
+	if user == "" {
+		user = "j"
+	}
+	initial := strings.ToUpper(string([]rune(user)[0]))
 	openSwitcher, openUser := "", ""
 	if p.Open == "switcher" {
 		openSwitcher = " open"
@@ -699,10 +723,10 @@ func TopBar(p TopBarProps) HTML {
 	if p.Open == "user" {
 		openUser = " open"
 	}
-	return HTML(`<header class="vk-top"><a class="vk-top__mark" href="` + href("home", "/") + `">` + string(Mark(22)) + `<span>vink</span></a>` +
+	return HTML(`<header class="vk-top"><a class="vk-top__mark" href="` + p.href("home", "/") + `">` + string(Mark(22)) + `<span>vink</span></a>` +
 		`<details class="vk-popover vk-top__switch"` + openSwitcher + `>` +
 		`<summary class="vk-top__crumb" title="Switch project">` + org + ` / <b>` + proj + `</b><i class="vk-caret" aria-hidden="true"></i></summary>` + string(p.Menu) + `</details>` +
-		`<nav class="vk-top__nav" aria-label="Project">` + link("monitors", "Monitors", base, "") + link("incidents", "Incidents", base+"/incidents", count) + link("settings", "Settings", base+"/settings/channels", "") + `</nav>` +
+		string(TopNav(p)) +
 		`<input class="vk-input vk-top__search" type="search" placeholder="Search monitors  /" aria-label="Search monitors"` + p.SearchAttrs + `>` +
 		`<details class="vk-popover vk-popover--end"` + openUser + `><summary class="vk-top__user" title="` + esc(user) + `">` + esc(initial) + `</summary>` + string(p.UserMenu) + `</details></header>`)
 }
@@ -912,6 +936,7 @@ func Tabs(tabs []Tab, current, label string) HTML {
 
 // IncidentRowProps: one incident.
 type IncidentRowProps struct {
+	ID        string // tells the rows apart when a poll morphs the list
 	State     string // open (default), acked, resolved
 	Name      string
 	Slug      string
@@ -997,7 +1022,11 @@ func IncidentRow(p IncidentRowProps) HTML {
 	if !done {
 		live = " vk-irow__data--live"
 	}
-	return HTML(`<div class="vk-irow vk-irow--` + esc(s) + `">` + string(Glyph(g, "")) +
+	id := ""
+	if p.ID != "" {
+		id = Attr("id", p.ID)
+	}
+	return HTML(`<div class="vk-irow vk-irow--` + esc(s) + `"` + id + `>` + string(Glyph(g, "")) +
 		`<a class="vk-irow__name" href="` + esc(href) + `"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span></a>` +
 		`<span class="vk-irow__data" title="` + esc(p.Reason) + `">` + esc(p.Reason) + `</span>` +
 		`<span class="vk-irow__data" title="` + esc(p.OpenedAbs) + `">` + esc(p.Opened) + `</span>` +
@@ -1216,7 +1245,7 @@ func MonitorRow(p MonitorRowProps) HTML {
 	}
 	var b strings.Builder
 	if p.Pick {
-		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `"><span class="vk-row">`)
+		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `, ` + s + `"><span class="vk-row">`)
 	} else {
 		b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
 		if p.Current {
@@ -1226,7 +1255,7 @@ func MonitorRow(p MonitorRowProps) HTML {
 		b.WriteString(">")
 	}
 	b.WriteString(string(Glyph(s, "vk-row__glyph")))
-	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span></span>`)
+	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span><span class="vk-sr">` + s + `</span></span>`)
 	b.WriteString(string(KindIcon(p.Kind)))
 	lastCls := ""
 	if s == "down" || s == "late" {
@@ -1236,7 +1265,11 @@ func MonitorRow(p MonitorRowProps) HTML {
 	if p.Points != nil {
 		b.WriteString(string(Sparkline(p.Points, s)))
 	} else {
-		b.WriteString(`<span class="vk-row__data">` + esc(p.Next) + `</span>`)
+		title := ""
+		if p.Next != "" {
+			title = Attr("title", p.Next)
+		}
+		b.WriteString(`<span class="vk-row__data"` + title + `>` + esc(p.Next) + `</span>`)
 	}
 	b.WriteString(`<span class="vk-row__tags"`)
 	if len(p.Tags) > 0 {

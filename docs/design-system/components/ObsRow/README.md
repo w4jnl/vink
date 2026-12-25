@@ -6,4 +6,6 @@ One observation or state change in a monitor's list: the state glyph, the clock,
 
 **Use** inside a drawer section or a `vk-irows` list on the history page, newest first. The absolute time is the first fact, so a touch screen reaches what the clock's hover shows; every observation row therefore opens. Event rows have no facts and stay flat. Under 640px the clock column narrows and the panel loses its indent; on touch screens the row is taller. A row's words never change when it opens; the panel only adds.
 
+A list that refreshes itself gives each row an `id`, so a new row on top does not close or replace the one being read.
+
 **Don't** put actions in the panel, or open more than the row the person clicked.

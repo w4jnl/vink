@@ -74,8 +74,13 @@ func (h *Web) publicPage(fn func(w http.ResponseWriter, r *http.Request) error) 
 		if err := fn(w, r); err != nil {
 			switch {
 			case errors.Is(err, domain.ErrNotFound):
-				hd.Set("Cache-Control", "no-store")
-				http.Error(w, "not found", http.StatusNotFound)
+				if strings.Contains(r.URL.Path, "/badge/") {
+					hd.Set("Cache-Control", "no-store")
+					http.Error(w, "not found", http.StatusNotFound)
+					return
+				}
+				securityHeaders(w)
+				h.fail(&reqCtx{w: w, r: r, now: h.now()}, err)
 			default:
 				h.log.Error("status page error", "err", err, "path", r.URL.Path)
 				http.Error(w, "something broke", http.StatusInternalServerError)

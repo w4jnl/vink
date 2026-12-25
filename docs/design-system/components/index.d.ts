@@ -55,7 +55,7 @@ export declare function Diff(props: { lines: Array<[' ' | '-' | '+', string]> })
 export declare function AuditRow(props: { time: string; timeAbs?: string; actor?: string; actorKind?: 'user' | 'key' | 'system'; state?: State; text: string; scope?: string; via?: string;
   diff?: Array<[' ' | '-' | '+', string]>; meta?: Array<[string, string]>; open?: boolean }): string;
 /** One observation or state change row; with `facts`, a cut `message` or a body it opens in place like AuditRow. `bodyLoad` is the partial that loads the body when the panel is revealed, `bodyHref` the body as text. */
-export declare function ObsRow(props: { state: State; clock: string; abs?: string; text: string; title?: string; right?: string; bodyHref?: string; bodyLoad?: string; message?: string; facts?: Array<[string, string]>; open?: boolean }): string;
+export declare function ObsRow(props: { id?: string; state: State; clock: string; abs?: string; text: string; title?: string; right?: string; bodyHref?: string; bodyLoad?: string; message?: string; facts?: Array<[string, string]>; open?: boolean }): string;
 /** Server-rendered QR SVG framed black on white. */
 export declare function Qr(props: { svg: string; label?: string; caption?: string }): string;
 /** One-time recovery codes with Copy. */
@@ -65,7 +65,7 @@ export declare function Divider(props?: { label?: string }): string;
 /** Page sections as links (settings tabs). */
 export declare function Tabs(props: { tabs: Array<{ id: string; label: string; count?: number; href?: string }>; current?: string; label?: string }): string;
 /** One incident row: open (Ack), acked, or resolved. */
-export declare function IncidentRow(props: { state?: 'open' | 'acked' | 'resolved'; name: string; slug: string; href?: string; reason: string; opened: string; openedAbs?: string; duration: string; ackedBy?: string; resolved?: string; note?: string; noteHref?: string; noteAction?: string; noteCancel?: string; noteExtra?: string }): string;
+export declare function IncidentRow(props: { id?: string; state?: 'open' | 'acked' | 'resolved'; name: string; slug: string; href?: string; reason: string; opened: string; openedAbs?: string; duration: string; ackedBy?: string; resolved?: string; note?: string; noteHref?: string; noteAction?: string; noteCancel?: string; noteExtra?: string }): string;
 /** One settings list row; `lead`, `titleHtml`, `actions`, cell `html` are trusted HTML. */
 export declare function SettingsRow(props: { title?: string; titleHtml?: string; sub?: string; prose?: boolean; lead?: string; muted?: boolean; href?: string; current?: boolean;
   cells?: Array<{ text?: string; html?: string; size?: 's' | 'm' | 'l'; mono?: boolean; ink?: boolean }>; actions?: string }): string;

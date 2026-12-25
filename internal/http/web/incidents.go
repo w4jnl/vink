@@ -50,11 +50,11 @@ func (h *Web) incidentsData(c *reqCtx) (incidentsData, error) {
 	}
 	d := incidentsData{base: h.baseFor(c, "Incidents", "incidents"), Period: period, PeriodLabel: periods[period].label, IncidentsPath: c.projectPath() + "/incidents"}
 	d.FilterTag = tag
-	params := url.Values{"partial": {"main"}, "period": {period}}
+	filters := url.Values{"period": {period}}
 	if tag != "" {
-		params.Set("tag", tag)
+		filters.Set("tag", tag)
 	}
-	d.MainPath = d.IncidentsPath + "?" + params.Encode()
+	d.MainPath = d.IncidentsPath + "?partial=main&" + filters.Encode()
 	if counts, err := h.svc.MonitorCounts(ctx, c.scope); err == nil {
 		d.DownCount = counts[domain.StateDown]
 	}
@@ -81,19 +81,14 @@ func (h *Web) incidentsData(c *reqCtx) (incidentsData, error) {
 			continue
 		}
 		row := ui.IncidentRowProps{
-			Name: inc.MonitorName, Slug: inc.MonitorSlug, Href: c.projectPath() + "/m/" + inc.MonitorSlug,
+			ID: "inc-" + inc.ID, Name: inc.MonitorName, Slug: inc.MonitorSlug, Href: c.projectPath() + "/m/" + inc.MonitorSlug,
 			Reason: reasonText(inc, loc), OpenedAbs: view.Abs(inc.OpenedAt, loc),
 		}
 		row.Note = inc.Note
 		if c.scope.CanOperate() {
 			// the filters ride along, so the form opens in the list as it is
-			back := url.Values{"period": {period}}
-			if tag != "" {
-				back.Set("tag", tag)
-			}
-			cancel := d.IncidentsPath + "?" + back.Encode()
-			back.Set("note", inc.ID)
-			row.NoteHref = d.IncidentsPath + "?" + back.Encode()
+			cancel := d.IncidentsPath + "?" + filters.Encode()
+			row.NoteHref = d.IncidentsPath + "?note=" + url.QueryEscape(inc.ID) + "&" + filters.Encode()
 			if q.Get("note") == inc.ID {
 				d.Noting = true
 				row.NoteAction = d.IncidentsPath + "/" + inc.ID + "/note"
@@ -112,7 +107,7 @@ func (h *Web) incidentsData(c *reqCtx) (incidentsData, error) {
 			} else {
 				row.State = "open"
 				if c.scope.CanOperate() {
-					ack := c.projectPath() + "/incidents/" + inc.ID + "/ack"
+					ack := esc(d.IncidentsPath + "/" + inc.ID + "/ack?" + filters.Encode())
 					row.AckHTML = ui.HTML(`<form method="post" action="` + ack + `" hx-post="` + ack + `" hx-target="#incidents"><input type="hidden" name="_csrf" value="` + c.csrf() + `">` + string(ui.Button(ui.ButtonProps{Label: "Ack", Type: "submit"})) + `</form>`)
 				}
 			}
@@ -196,7 +191,7 @@ func (h *Web) incidents(c *reqCtx) error {
 		return err
 	}
 	if c.r.URL.Query().Get("partial") == "main" || c.htmx() {
-		return h.render(c, http.StatusOK, "incidents", "incidents-main", d)
+		return h.render(c, http.StatusOK, "incidents", "incidents-poll", d)
 	}
 	return h.render(c, http.StatusOK, "incidents", "layout", d)
 }
@@ -229,8 +224,8 @@ func (h *Web) ackIncident(c *reqCtx) error {
 		if err != nil {
 			return err
 		}
-		return h.render(c, http.StatusOK, "incidents", "incidents-main", d)
+		return h.render(c, http.StatusOK, "incidents", "incidents-poll", d)
 	}
-	http.Redirect(c.w, c.r, c.projectPath()+"/incidents", http.StatusSeeOther)
+	http.Redirect(c.w, c.r, c.projectPath()+"/incidents?"+c.r.URL.Query().Encode(), http.StatusSeeOther)
 	return nil
 }

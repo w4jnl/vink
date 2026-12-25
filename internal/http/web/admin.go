@@ -73,7 +73,7 @@ func (h *Web) orgAdminHome(c *reqCtx) error {
 // adminData builds the shell: title, tabs with counts, the top bar on
 // "none" with the last project of this org.
 func (h *Web) adminData(c *reqCtx, tab string) (adminData, error) {
-	d := adminData{base: h.baseFor(c, c.org.Name+" settings", "none"), Org: c.org.Slug, Tab: tab, TabPath: c.orgPath() + "/" + tab}
+	d := adminData{base: h.baseFor(c, tabTitle(orgTabs, tab, c.org.Name+" settings"), "none"), Org: c.org.Slug, Tab: tab, TabPath: c.orgPath() + "/" + tab}
 	projects, err := h.svc.ProjectsForUser(c.r.Context(), c.principal.User.ID, c.principal.InstanceAdmin)
 	if err != nil {
 		return d, err

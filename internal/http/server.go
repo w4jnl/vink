@@ -116,7 +116,7 @@ func Handler(d Deps, withPing bool) http.Handler {
 		ui.Mount(mux)
 		// a status page on its own domain is served at that host's root,
 		// outside the prefix the rest of vink lives under
-		root = ui.CustomDomains(middleware.MountUnder(d.Cfg.PathPrefix(), mux), mux)
+		root = ui.CustomDomains(middleware.MountUnder(d.Cfg.PathPrefix(), ui.NotFoundPages(mux)), mux)
 	} else {
 		root = middleware.MountUnder(d.Cfg.PathPrefix(), mux)
 	}

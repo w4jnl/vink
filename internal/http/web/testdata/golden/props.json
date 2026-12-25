@@ -523,6 +523,18 @@
   }
  },
  {
+  "name": "field-textarea-first-line-empty",
+  "component": "Field",
+  "props": {
+   "id": "send",
+   "label": "Send",
+   "control": "textarea",
+   "mono": true,
+   "rows": 2,
+   "value": "\nPING"
+  }
+ },
+ {
   "name": "field-password-autocomplete",
   "component": "Field",
   "props": {
@@ -667,10 +679,6 @@
     {
      "value": "cron",
      "label": "Cron"
-    },
-    {
-     "value": "oncalendar",
-     "label": "OnCalendar"
     }
    ],
    "value": "cron"

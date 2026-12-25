@@ -66,7 +66,7 @@
     if (p.otp) attrs += ' inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"';
     var el;
     if (ctl === 'select') el = '<span class="vk-select"><select class="' + cls + '"' + attrs + '>' + opts(p.options, p.value) + '</select></span>';
-    else if (ctl === 'textarea') el = '<textarea class="' + cls + ' vk-input--area"' + attrs + ' rows="' + (p.rows || 3) + '" placeholder="' + esc(p.placeholder) + '">' + esc(p.value) + '</textarea>';
+    else if (ctl === 'textarea') el = '<textarea class="' + cls + ' vk-input--area"' + attrs + ' rows="' + (p.rows || 3) + '" placeholder="' + esc(p.placeholder) + '">' + (/^[\r\n]/.test(p.value || '') ? '\n' : '') + esc(p.value) + '</textarea>'; /* HTML drops one line break right after the tag */
     else {
       el = '<input class="' + cls + '"' + attrs + ' type="' + esc(p.type || 'text') + '" value="' + esc(p.value) + '" placeholder="' + esc(p.placeholder) + '"' + (p.autocomplete && !p.otp ? ' autocomplete="' + esc(p.autocomplete) + '"' : '') + '>';
       if (p.prefix || p.suffix) el = '<span class="vk-affix">' + (p.prefix ? '<span class="vk-affix__text">' + esc(p.prefix) + '</span>' : '') + el +
@@ -183,12 +183,12 @@
 
   function MonitorRow(p) {
     p = p || {}; var s = st(p.state);
-    var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data">' + esc(p.next || '') + '</span>';
+    var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data"' + (p.next ? ' title="' + esc(p.next) + '"' : '') + '>' + esc(p.next || '') + '</span>';
     var lastCls = (s === 'down' || s === 'late') ? ' vk-row__data--' + s : '';
-    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + '"><span class="vk-row">'
+    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + ', ' + s + '"><span class="vk-row">'
       : '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>';
     return open +
-      glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></span>' +
+      glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span><span class="vk-sr">' + s + '</span></span>' +
       KindIcon({ kind: p.kind }) + '<span class="vk-row__data' + lastCls + '" title="' + esc(p.lastAbs || '') + '">' + esc(p.last) + '</span>' +
       trend + '<span class="vk-row__tags"' + ((p.tags || []).length ? ' title="' + esc(p.tags.join(' ')) + '"' : '') + '>' +
       (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span>' + (p.pick ? '</span></label>' : '</a>');
@@ -298,7 +298,7 @@
       Button({ label: 'Save', variant: 'primary', type: 'submit' }) + Button({ label: 'Cancel', href: p.noteCancel || '#' }) + '<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>';
     else if (p.note) note = '<div class="vk-irow__note"><span>' + esc(p.note) + '</span>' + (p.noteHref ? '<a class="vk-link" href="' + esc(p.noteHref) + '">Edit note</a>' : '') + '</div>';
     else if (p.noteHref && !done) note = '<div class="vk-irow__note"><a class="vk-link" href="' + esc(p.noteHref) + '">Add a note</a></div>';
-    return '<div class="vk-irow vk-irow--' + esc(s) + '">' + glyph(done ? 'up' : 'down') +
+    return '<div class="vk-irow vk-irow--' + esc(s) + '"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + '>' + glyph(done ? 'up' : 'down') +
       '<a class="vk-irow__name" href="' + esc(p.href || '#') + '"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></a>' +
       '<span class="vk-irow__data" title="' + esc(p.reason) + '">' + esc(p.reason) + '</span>' +
       '<span class="vk-irow__data" title="' + esc(p.openedAbs || '') + '">' + esc(p.opened) + '</span>' +
@@ -342,7 +342,8 @@
 
   /* one observation or state change in a monitor's list: glyph, clock, what it said, and a right cell (a run's duration, a check's latency).
      A row with more to show (facts, a cut message, a stored body) is a <details> that opens in place like AuditRow; `bodyLoad` is the
-     partial that replaces the placeholder with the body when the panel scrolls into view (hx-trigger="revealed"), `bodyHref` the body as text */
+     partial that replaces the placeholder with the body when the panel scrolls into view (hx-trigger="revealed"), `bodyHref` the body as text;
+     `id` keeps an open row in place when a poll brings newer ones */
   function ObsRow(p) {
     p = p || {}; var right = esc(p.right || '');
     if (p.bodyHref) right += (right ? ' · ' : '') + 'body';
@@ -350,8 +351,8 @@
     var body = (p.message ? '<p class="vk-obsrow__msg">' + esc(p.message) + '</p>' : '') +
       (p.facts && p.facts.length ? '<dl class="vk-kv">' + p.facts.map(function (f) { return '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>' : '') +
       (p.bodyHref ? '<div class="vk-codebox"' + (p.bodyLoad ? ' hx-get="' + esc(p.bodyLoad) + '" hx-trigger="revealed" hx-swap="outerHTML"' : '') + '><pre class="vk-code"><a class="vk-link" href="' + esc(p.bodyHref) + '">Open the body as text</a></pre></div>' : '');
-    if (!body) return '<div class="vk-obs">' + sum + '</div>';
-    return '<details class="vk-obsrow"' + (p.open ? ' open' : '') + '><summary class="vk-obs">' + sum + '</summary><div class="vk-obsrow__body">' + body + '</div></details>';
+    if (!body) return '<div class="vk-obs"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + '>' + sum + '</div>';
+    return '<details class="vk-obsrow"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + (p.open ? ' open' : '') + '><summary class="vk-obs">' + sum + '</summary><div class="vk-obsrow__body">' + body + '</div></details>';
   }
 
   /* a QR code the server renders as SVG (black on white whatever the theme, so phones can read it); `svg` is trusted */
@@ -370,20 +371,38 @@
   /* a hairline with words in the middle: "or use a local account" */
   function Divider(p) { return '<div class="vk-or" role="separator"><span>' + esc((p || {}).label || 'or') + '</span></div>'; }
 
+  // Copies text and says so on the button. The clipboard API exists only
+  // over HTTPS and on localhost; elsewhere the browser's own copy command
+  // does it, and when that is refused the text stays selected for the keys.
+  function copy(b) {
+    var t = b.getAttribute('data-copy'), label = b.__label = b.__label || b.textContent;
+    var say = function (s, ms) { b.textContent = s; clearTimeout(b.__timer); b.__timer = setTimeout(function () { b.textContent = label; }, ms); };
+    var byHand = function () {
+      var a = document.createElement('textarea');
+      a.className = 'vk-sr'; a.readOnly = true; a.value = t; a.setAttribute('aria-label', 'Text to copy');
+      b.after(a); a.focus({ preventScroll: true }); a.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+      if (ok) { a.remove(); b.focus({ preventScroll: true }); say('Copied', 1400); return; }
+      a.addEventListener('blur', function () { a.remove(); });
+      say(/Mac|iPhone|iPad/.test(navigator.platform) ? 'Press Cmd+C' : 'Press Ctrl+C', 6000);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { say('Copied', 1400); }, byHand); else byHand();
+  }
+
   /* behaviour: call once after htmx swaps (htmx:afterSettle) or on load */
   function wire(root) {
     root = root || document;
     root.querySelectorAll('[data-copy]').forEach(function (b) {
       if (b.__vk) return; b.__vk = 1;
-      b.addEventListener('click', function () {
-        var t = b.getAttribute('data-copy'), done = function () { var l = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = l; }, 1400); };
-        if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () {}); });
+      b.addEventListener('click', function () { copy(b); });
     });
     root.querySelectorAll('[data-confirm]').forEach(function (b) {
-      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer;
+      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer, at;
       b.addEventListener('click', function (e) {
-        if (!b.hasAttribute('data-armed')) { e.preventDefault(); e.stopImmediatePropagation(); b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm');
+        if (!b.hasAttribute('data-armed')) { e.preventDefault(); e.stopImmediatePropagation(); b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm'); at = Date.now();
           timer = setTimeout(function () { b.removeAttribute('data-armed'); b.textContent = label; }, 4000); }
+        else if (Date.now() - at < 500) { e.preventDefault(); e.stopImmediatePropagation(); } /* the second half of a double-click */
         else { clearTimeout(timer); }
       }, true);
     });

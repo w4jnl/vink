@@ -53,6 +53,17 @@ updates this file first. Dates are the tag dates.
   `$${VAR}` is a literal `${VAR}`. **Breaking:** a variable is one value, so it can no longer hold
   a list or a block of YAML.
 - **`vink ctx ls --json` (breaking)** uses snake_case names like every other `--json`.
+- **The monitor form keeps your settings.** A save no longer drops what the form does not show,
+  such as an HTTP body, and a TCP check's send text keeps its line ends. Switching "Match the body"
+  or "Run from" keeps what you typed. The form no longer offers OnCalendar, which vink could not
+  save.
+- **Web: nothing gets lost.** When your session ends or the connection drops, vink says so and keeps
+  the form. A refresh no longer closes the observation you read, moves the focus or resets the
+  Incidents filters, and counts, chips, badge and favicon follow the list. Search works from every
+  page, Copy works over plain HTTP, and a double-click no longer confirms a delete.
+- **Web: easier to use by keyboard, screen reader and phone.** Focus follows the drawer and goes to
+  the first wrong field, list rows name their state, tab titles name the page, and the user menu
+  fits a phone. Unknown addresses show vink's own "Not found" page.
 
 ## 0.4.0 (2026-12-10)
 

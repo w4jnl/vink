@@ -108,7 +108,7 @@ func newEnvWith(t *testing.T, authCfg config.Auth, prefix string) *env {
 	e.web.SetClock(func() time.Time { return e.now })
 	mux := http.NewServeMux()
 	e.web.Mount(mux)
-	e.srv = middleware.Chain(e.web.CustomDomains(middleware.MountUnder(prefix, mux), mux), middleware.RequestID)
+	e.srv = middleware.Chain(e.web.CustomDomains(middleware.MountUnder(prefix, e.web.NotFoundPages(mux)), mux), middleware.RequestID)
 
 	if !authCfg.Local.Enabled {
 		return e
@@ -497,7 +497,7 @@ func TestDrawerAndActions(t *testing.T) {
 	}
 	full.has(t, `<title>Nightly · vink</title>`, `class="vk-page" id="page"`, `<aside class="vk-drawer" id="drawer">`, `aria-current="true"`, `vk-drawer__title">Nightly`, e.project.PingKey+"/<b>nightly</b>", "every 1h · grace 5m · due in", "Last 24 hours", `vk-obs`, "4m0s", "new → up · first ok",
 		`data-drawer-close`, `>Edit<`, `>Pause<`, "As YAML", "slug", `vk-codebox`,
-		`<details class="vk-obsrow"><summary class="vk-obs">`, `<span title="curl/8.4.0">ok · from 192.168.30.5</span><span>4m0s · body</span></summary><div class="vk-obsrow__body"><dl class="vk-kv"><dt>at</dt><dd>2026-09-27 14:04 CEST</dd><dt>from</dt><dd>192.168.30.5</dd><dt>agent</dt><dd>curl/8.4.0</dd><dt>run</dt><dd>r1</dd><dt>took</dt><dd>4m0s</dd></dl>`,
+		`<details class="vk-obsrow" id="obs-`, `<span title="curl/8.4.0">ok · from 192.168.30.5</span><span>4m0s · body</span></summary><div class="vk-obsrow__body"><dl class="vk-kv"><dt>at</dt><dd>2026-09-27 14:04 CEST</dd><dt>from</dt><dd>192.168.30.5</dd><dt>agent</dt><dd>curl/8.4.0</dd><dt>run</dt><dd>r1</dd><dt>took</dt><dd>4m0s</dd></dl>`,
 		`?partial=1" hx-trigger="revealed" hx-swap="outerHTML"><pre class="vk-code"><a class="vk-link" href="/o/homelab/p/prod/m/nightly/obs/`, `<span>start</span><span></span>`)
 	// the stored body is a link to plain text, never rendered, and scoped to the project
 	bodyPath := regexp.MustCompile(`href="(/o/homelab/p/prod/m/nightly/obs/[A-Z0-9]+/body)"`).FindStringSubmatch(full.body)
@@ -556,6 +556,9 @@ func TestCreateAndEditForm(t *testing.T) {
 	}
 	form.has(t, `id="monitor-form"`, `for="name"`, `for="slug"`, `for="schedule"`, `name="schedule_type"`, `for="timezone"`, `Europe/Amsterdam (project)`, `for="grace"`, `for="tags"`,
 		`vk-details__title">Advanced</span>`, "tolerance 30s · max runtime none · down after 1 · methods any · body 64 KB", `for="tolerance"`, `for="body_limit"`, "Ping URL", "As YAML", "kind: heartbeat", `Create monitor`, `hx-post="/o/homelab/p/prod/m/preview"`)
+	if strings.Contains(form.body, "OnCalendar") {
+		t.Error("the form must not offer a schedule vink cannot save")
+	}
 	// the kind switch keeps the name and shows the kind's fields
 	sw := e.get(projPath+"/m/new?kind=http&name=Web", true)
 	sw.has(t, `value="Web"`, `for="url"`, `value="200-299"`)
@@ -2662,7 +2665,7 @@ func TestSelectModeAndBulkActions(t *testing.T) {
 	e.get(projPath, false).has(t, `<a class="vk-btn" href="/o/homelab/p/prod?select=1">Select</a>`, `hx-trigger="every 15s`)
 	sel := e.get(projPath+"?select=1&tag=prod", false)
 	sel.has(t, `<form class="vk-swap" method="post" action="/o/homelab/p/prod/bulk?select=1&amp;tag=prod">`, `<div class="vk-bulk">`, `<a class="vk-btn" href="/o/homelab/p/prod?tag=prod">Done</a>`,
-		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
+		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a, new"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
 	if strings.Contains(sel.body, `hx-trigger="every 15s`) || strings.Contains(sel.body, `value="job-b"`) || strings.Contains(sel.body, "Create monitor") {
 		t.Error("select mode polls, ignores the filter or offers Create")
 	}
@@ -2718,6 +2721,421 @@ func TestSelectModeAndBulkActions(t *testing.T) {
 	}
 	if r := e.post("/o/acme/p/prod/bulk", url.Values{"action": {"pause"}, "slug": {"job-a"}}, false); r.code != 404 {
 		t.Errorf("another org: %d", r.code)
+	}
+}
+
+var (
+	inputRe    = regexp.MustCompile(`<input ([^>]*)>`)
+	attrRe     = regexp.MustCompile(`([a-z-]+)(?:="([^"]*)")?`)
+	textareaRe = regexp.MustCompile(`(?s)<textarea [^>]*name="([^"]*)"[^>]*>(.*?)</textarea>`)
+	selectRe   = regexp.MustCompile(`(?s)<select [^>]*name="([^"]*)"[^>]*>(.*?)</select>`)
+	optionRe   = regexp.MustCompile(`<option value="([^"]*)"( selected)?`)
+)
+
+// postedAs reads the monitor form the way a browser submits it: checked
+// boxes only, no line breaks in inputs, CRLF from textareas.
+func postedAs(p page) url.Values {
+	_, form, _ := strings.Cut(p.body, `id="monitor-form"`)
+	form, _, _ = strings.Cut(form, "</form>")
+	out := url.Values{}
+	for _, in := range inputRe.FindAllStringSubmatch(form, -1) {
+		at := map[string]string{}
+		for _, a := range attrRe.FindAllStringSubmatch(in[1], -1) {
+			at[a[1]] = html.UnescapeString(a[2])
+		}
+		_, checked := at["checked"]
+		_, disabled := at["disabled"]
+		if disabled || ((at["type"] == "radio" || at["type"] == "checkbox") && !checked) {
+			continue
+		}
+		out.Add(at["name"], strings.NewReplacer("\r", "", "\n", "").Replace(at["value"]))
+	}
+	for _, ta := range textareaRe.FindAllStringSubmatch(form, -1) {
+		v := strings.ReplaceAll(html.UnescapeString(ta[2]), "\r\n", "\n")
+		v = strings.TrimPrefix(v, "\n") // as the HTML parser does
+		out.Set(ta[1], strings.ReplaceAll(v, "\n", "\r\n"))
+	}
+	for _, sel := range selectRe.FindAllStringSubmatch(form, -1) {
+		opts := optionRe.FindAllStringSubmatch(sel[2], -1)
+		out.Set(sel[1], html.UnescapeString(opts[0][1]))
+		for _, o := range opts {
+			if o[2] != "" {
+				out.Set(sel[1], html.UnescapeString(o[1]))
+			}
+		}
+	}
+	return out
+}
+
+// TestEditFormKeepsWhatItDoesNotShow saves monitors made by apply or the
+// API: an unchanged save must change nothing, and an edit only its field.
+func TestEditFormKeepsWhatItDoesNotShow(t *testing.T) {
+	pull := func(p domain.PullSpec) *domain.PullSpec { return &p }
+	cases := map[string]struct {
+		m     domain.Monitor
+		field string
+		value string
+		check func(m *domain.Monitor) bool
+	}{
+		"http-body": {
+			m: domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Method: "POST", Body: "{\"q\": 1}\n",
+				Headers: map[string]string{"X-A": "1", "X-B": "2"}, ExpectBody: &domain.ExpectBody{Contains: "ok\nfine", NotContains: "error"}}})},
+			field: "contains", value: "fine",
+			check: func(m *domain.Monitor) bool {
+				h := m.Pull.HTTP
+				return h.Body == "{\"q\": 1}\n" && h.ExpectBody.Contains == "fine" && h.ExpectBody.NotContains == "error" && len(h.Headers) == 2
+			},
+		},
+		"http-no-match": {
+			m:     domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Body: "b", ExpectBody: &domain.ExpectBody{Contains: "a", NotContains: "b"}}})},
+			field: "body_match", value: "none",
+			check: func(m *domain.Monitor) bool { return m.Pull.HTTP.ExpectBody.IsZero() && m.Pull.HTTP.Body == "b" },
+		},
+		"http-number": {
+			m:     domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", ExpectBody: &domain.ExpectBody{JSONPath: &domain.JSONPathExpect{Path: "$.n", Equals: 5.0}}}})},
+			field: "jsonpath", value: "$.m",
+			check: func(m *domain.Monitor) bool {
+				jp := m.Pull.HTTP.ExpectBody.JSONPath
+				return jp.Path == "$.m" && jp.Equals == 5.0
+			},
+		},
+		"tcp-send": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 6379, Send: "PING\r\n", Expect: "+PONG\r\n"}})},
+			field: "send", value: "AUTH x\r\nPING\r\n",
+			check: func(m *domain.Monitor) bool {
+				return m.Pull.TCP.Send == "AUTH x\r\nPING\r\n" && m.Pull.TCP.Expect == "+PONG\r\n"
+			},
+		},
+		"tcp-lf": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 6379, Send: "PING\n"}})},
+			field: "port", value: "6380",
+			check: func(m *domain.Monitor) bool { return m.Pull.TCP.Send == "PING\n" && m.Pull.TCP.Port == 6380 },
+		},
+		"tcp-send-empty-line": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 25, Send: "\r\n\r\nQUIT\r\n"}})},
+			field: "port", value: "26",
+			check: func(m *domain.Monitor) bool { return m.Pull.TCP.Send == "\r\n\r\nQUIT\r\n" && m.Pull.TCP.Port == 26 },
+		},
+		"beat-methods": {
+			m:     domain.Monitor{Kind: domain.KindHeartbeat, Heartbeat: &domain.HeartbeatSpec{Schedule: domain.Schedule{Period: domain.MustDuration("1h")}, Methods: []string{"GET", "POST"}, BodyLimit: 1500}},
+			field: "grace", value: "10m",
+			check: func(m *domain.Monitor) bool {
+				return len(m.Heartbeat.Methods) == 2 && m.Heartbeat.BodyLimit == 1500 && m.Heartbeat.Grace.String() == "10m"
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			m := tc.m
+			m.Slug, m.Name = name, name
+			if _, err := e.svc.CreateMonitor(ctx, e.scope, &m); err != nil {
+				t.Fatal(err)
+			}
+			spec := func() (string, *domain.Monitor) {
+				got, err := e.svc.MonitorBySlug(ctx, e.scope, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := got.SpecJSON()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw), got
+			}
+			before, _ := spec()
+			path := projPath + "/m/" + name + "/edit"
+			form := postedAs(e.get(path, false))
+			if r := e.post(path, form, true); r.code != 204 {
+				t.Fatalf("save: %d %s", r.code, r.body)
+			}
+			if after, _ := spec(); after != before {
+				t.Errorf("an unchanged save changed the spec\nbefore %s\nafter  %s", before, after)
+			}
+			form.Set(tc.field, tc.value)
+			if tc.field == "body_match" {
+				form.Del("contains")
+			}
+			if r := e.post(path, form, true); r.code != 204 {
+				t.Fatalf("edit: %d %s", r.code, r.body)
+			}
+			if after, got := spec(); !tc.check(got) {
+				t.Errorf("after editing %s: %s", tc.field, after)
+			}
+		})
+	}
+	// the live preview shows the kept fields too
+	e := newEnv(t)
+	m := cases["http-body"].m
+	m.Slug, m.Name = "api", "API"
+	if _, err := e.svc.CreateMonitor(context.Background(), e.scope, &m); err != nil {
+		t.Fatal(err)
+	}
+	form := postedAs(e.get(projPath+"/m/api/edit", false))
+	e.post(projPath+"/m/api/preview", form, true).has(t, "not_contains", "body:")
+}
+
+// TestTitlesNameThePage covers the browser tab's title on tabbed pages
+// and on the partials htmx swaps into the drawer.
+func TestTitlesNameThePage(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("nightly")
+	if err := e.svc.SetInstanceAdmin(context.Background(), domain.Scope{InstanceAdmin: true, Actor: "test"}, "j", true); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		projPath + "/settings/channels": "Channels · Settings",
+		projPath + "/settings/pages":    "Status pages · Settings",
+		"/o/homelab/admin/members":      "Members · Homelab settings",
+		"/o/homelab/admin/audit":        "Audit log · Homelab settings",
+		"/admin/users":                  "Users · Instance",
+	} {
+		e.get(path, false).has(t, "<title>"+want+" · vink</title>")
+	}
+	for path, want := range map[string]string{
+		"/m/nightly":            "Nightly",
+		"/m/nightly/edit":       "Edit Nightly",
+		"/m/new":                "New monitor",
+		"?partial=drawer-empty": "Monitors",
+	} {
+		e.get(projPath+path, true).has(t, "<title>"+want+" · vink</title>")
+	}
+	if p := e.get(projPath+"?partial=list", true); strings.Contains(p.body, "<title>") {
+		t.Error("the list poll must not rename the tab")
+	}
+}
+
+// TestIncidentBadgeOffProjectPages: account, org and instance pages link
+// to a project, so they show its open incidents.
+func TestIncidentBadgeOffProjectPages(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job")
+	ctx := context.Background()
+	paths := []string{"/account", "/projects", "/o/homelab/admin/projects"}
+	badge := `<span class="vk-top__count" title="1 open">`
+	for _, path := range paths {
+		if p := e.get(path, false); strings.Contains(p.body, "vk-top__count") {
+			t.Errorf("%s: a badge with nothing open", path)
+		}
+	}
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	for _, path := range paths {
+		e.get(path, false).has(t, badge)
+	}
+}
+
+// TestSignedOutAndFailedRequests: htmx requests answer with a redirect of
+// the page or a Notice, never with a page to swap in.
+func TestSignedOutAndFailedRequests(t *testing.T) {
+	for _, prefix := range []string{"", "/vink"} {
+		e := newEnvPrefix(t, prefix)
+		e.monitor("nightly")
+		send := func(method, path string, hdr map[string]string, cookie *http.Cookie, csrf string) page {
+			req := httptest.NewRequest(method, prefix+path, strings.NewReader("_csrf="+csrf))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			if cookie != nil {
+				req.AddCookie(cookie)
+			}
+			rec := httptest.NewRecorder()
+			e.srv.ServeHTTP(rec, req)
+			return page{code: rec.Code, body: rec.Body.String(), hdr: rec.Header()}
+		}
+		on := prefix + projPath + "?tag=prod"
+		next := prefix + "/login?next=" + url.QueryEscape(on)
+		hx := map[string]string{"HX-Request": "true", "HX-Current-URL": "https://vink.example" + on}
+
+		// a poll sends the whole page to the login form and comes back to the page
+		p := send("GET", projPath+"?partial=list&tag=prod", hx, nil, "")
+		if p.code != 204 || p.hdr.Get("HX-Redirect") != next || p.body != "" {
+			t.Errorf("poll signed out: %d %v %q", p.code, p.hdr, p.body)
+		}
+		// a submit gets a Notice with the way to sign in
+		p = send("POST", projPath+"/m/new", hx, nil, "")
+		if p.code != 401 || !strings.HasPrefix(p.body, `<div class="vk-notice vk-notice--error"`) || !strings.Contains(p.body, `href="`+next+`"`) {
+			t.Errorf("submit signed out: %d %s", p.code, p.body)
+		}
+		// without htmx the page's button knows the way back
+		p = send("POST", projPath+"/m/new", map[string]string{"Referer": "https://vink.example" + on}, nil, "")
+		if p.code != 401 || !strings.Contains(p.body, `href="`+next+`"`) {
+			t.Errorf("plain submit signed out: %d %s", p.code, p.body)
+		}
+		// signed in again elsewhere: the old token is refused and the new one comes along
+		p = send("POST", projPath+"/m/new", hx, e.cookie, "stale")
+		if p.code != 403 || p.hdr.Get("X-CSRF-Token") != e.csrf || !strings.HasPrefix(p.body, `<div class="vk-notice`) {
+			t.Errorf("stale token: %d %v %s", p.code, p.hdr, p.body)
+		}
+		if p = send("POST", projPath+"/m/new", nil, e.cookie, "stale"); p.hdr.Get("X-CSRF-Token") != "" || !strings.Contains(p.body, "<html") {
+			t.Errorf("a plain post gets the page: %d %v", p.code, p.hdr)
+		}
+		p = send("GET", projPath+"/m/gone", hx, e.cookie, "")
+		if p.code != 404 || strings.Contains(p.body, "<html") || !strings.Contains(p.body, "Not found.") {
+			t.Errorf("htmx 404: %d %s", p.code, p.body)
+		}
+	}
+}
+
+// TestSearchOutsideMonitors: only a page with the list filters it in
+// place; elsewhere the search form is a plain one.
+func TestSearchOutsideMonitors(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job")
+	live := regexp.MustCompile(`<form id="search-form"[^>]* hx-get=`)
+	plain := `<form id="search-form" class="vk-sr" method="get" action="` + projPath + `">`
+	for _, path := range []string{"", "/m/job", "/m/job/edit"} {
+		if p := e.get(projPath+path, false); !live.MatchString(p.body) {
+			t.Errorf("%s: the search does not filter as you type", path)
+		}
+	}
+	for _, path := range []string{projPath + "/incidents", projPath + "/settings/channels", projPath + "/m/job/history", "/account"} {
+		e.get(path, false).has(t, plain)
+	}
+}
+
+// TestUnknownAddresses: people get the 404 page, machines a plain answer.
+func TestUnknownAddresses(t *testing.T) {
+	e := newEnvPrefix(t, "/vink")
+	styled := []string{`<h1>Not found</h1>`, `<link rel="stylesheet" href="/vink/static/`, `href="/vink/"`}
+	for _, path := range []string{"/nope", "/o/homelab/p/prod/nope", "/s/nope", "/apis"} {
+		for _, signedIn := range []bool{true, false} {
+			p := e.do("GET", "/vink"+path, nil, false, signedIn)
+			if p.code != 404 || !strings.HasPrefix(p.hdr.Get("Content-Type"), "text/html") {
+				t.Errorf("%s: %d %s", path, p.code, p.hdr.Get("Content-Type"))
+			}
+			p.has(t, styled...)
+		}
+	}
+	for path, code := range map[string]int{"/api/v1/nope": 404, "/ping/nope": 404, "/metrics": 404, "/static/nope": 404, "/s/nope/badge/x.svg": 404, "/o/homelab/p/prod/m/x/pause": 405} {
+		if p := e.do("GET", "/vink"+path, nil, false, true); p.code != code || strings.Contains(p.body, "<html") {
+			t.Errorf("%s: %d %s", path, p.code, p.body)
+		}
+	}
+	if p := e.do("POST", "/vink/nope", nil, false, true); p.code != 404 || strings.Contains(p.body, "<html") {
+		t.Errorf("post: %d %s", p.code, p.body)
+	}
+}
+
+// TestPollsBringTheirCounts: the polls that refresh a list also bring what
+// counts it, and every row has an id for the morph to follow.
+func TestPollsBringTheirCounts(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job", "prod")
+	ctx := context.Background()
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	badge := `<hx-partial hx-target=".vk-top__nav" hx-swap="outerMorph"><nav class="vk-top__nav"`
+	p := e.get(projPath+"?partial=list&tag=prod", true)
+	p.has(t, `id="row-job"`, `hx-swap="outerMorph"`,
+		`<hx-partial hx-target="#count" hx-swap="outerMorph"><span class="vk-muted vk-mono" id="count" data-down-count="1">1</span></hx-partial>`,
+		`<hx-partial hx-target="#chips" hx-swap="outerMorph"><form class="vk-chips" id="chips"`,
+		badge, `<span class="vk-top__count" title="1 open">`)
+	if !strings.HasPrefix(p.body, `<div class="vk-list" id="list"`) {
+		t.Errorf("the list comes first, with nothing before it: %.80q", p.body)
+	}
+	incs, _ := e.svc.ListIncidents(ctx, e.scope, true, 0, time.Time{})
+	e.get(projPath+"/incidents?partial=main", true).has(t, `id="inc-`+incs[0].ID+`"`, badge, `title="1 open"`)
+	// a page that is loaded whole has one nav and no partials
+	if p := e.get(projPath, false); strings.Contains(p.body, "<hx-partial") || strings.Count(p.body, `class="vk-top__nav"`) != 1 {
+		t.Error("partials belong to the polls only")
+	}
+}
+
+// TestEditFormSwitchKeepsWhatWasTyped: "Match the body" and "Run from" load
+// the form again for other fields; everything typed so far comes back.
+func TestEditFormSwitchKeepsWhatWasTyped(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := domain.Monitor{Slug: "api", Name: "API", Kind: domain.KindHTTP, Pull: &domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Body: "b", ExpectBody: &domain.ExpectBody{Contains: "fine"}}}}
+	if _, err := e.svc.CreateMonitor(ctx, e.scope, &m); err != nil {
+		t.Fatal(err)
+	}
+	path := projPath + "/m/api/edit"
+	form := postedAs(e.get(path, true))
+	form.Set("name", "Typed name")
+	form.Set("interval", "zz") // not valid yet: kept, and no error before a save
+	form.Set("headers", "X-A: 1\r\nX-B: 2")
+	form.Del("verify_tls")
+	form.Set("body_match", "jsonpath")
+	p := e.get(path+"?"+form.Encode(), true)
+	p.has(t, `name="body_match" value="jsonpath" checked`, `id="jsonpath"`, `<details class="vk-details" open><summary><span class="vk-details__title">Advanced</span>`)
+	if strings.Contains(p.body, `aria-invalid="true"`) {
+		t.Error("a switch is not a submit")
+	}
+	got := postedAs(p)
+	for k, want := range map[string]string{"name": "Typed name", "slug": "api", "interval": "zz", "headers": "X-A: 1\r\nX-B: 2", "verify_tls": "", "follow_redirects": "1"} {
+		if got.Get(k) != want {
+			t.Errorf("%s: %q, want %q", k, got.Get(k), want)
+		}
+	}
+	// switched back, the field that was away has its stored value again
+	got.Set("body_match", "contains")
+	got.Set("location", "labels")
+	got.Set("interval", "2m")
+	p = e.get(path+"?"+got.Encode(), true)
+	p.has(t, `id="labels"`)
+	got = postedAs(p)
+	if got.Get("contains") != "fine" || got.Get("name") != "Typed name" || got.Get("location") != "labels" {
+		t.Errorf("after the second switch: %v", got)
+	}
+	// the result saves, with what the form never shows
+	got.Set("labels", "site=dc1")
+	if r := e.post(path, got, true); r.code != 204 {
+		t.Fatalf("save: %d %s", r.code, r.body)
+	}
+	saved, err := e.svc.MonitorBySlug(ctx, e.scope, "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := saved.Pull.HTTP; saved.Name != "Typed name" || h.Body != "b" || h.ExpectBody.Contains != "fine" || len(h.Headers) != 2 || h.Verify() || saved.Pull.Location != "site=dc1" {
+		t.Errorf("saved: %q %+v %q", saved.Name, h, saved.Pull.Location)
+	}
+	if r := e.get(strings.Replace(path, "/homelab/", "/acme/", 1)+"?name=x", true); r.code != 404 {
+		t.Errorf("across tenants: %d", r.code)
+	}
+}
+
+// TestIncidentFiltersSurviveThePoll: the poll and Ack ask with the filters
+// on screen, also after a filter was changed without a page load.
+func TestIncidentFiltersSurviveThePoll(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job", "prod")
+	ctx := context.Background()
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	pollRe := regexp.MustCompile(`<span class="vk-sr" hx-get="([^"]*)" hx-trigger="every 15s[^>]*hx-target="#incidents"`)
+	ackRe := regexp.MustCompile(`hx-post="([^"]*/ack[^"]*)"`)
+	at := func(p page, re *regexp.Regexp) string {
+		t.Helper()
+		m := re.FindStringSubmatch(p.body)
+		if m == nil {
+			t.Fatalf("no %s in %s", re, p.body)
+		}
+		return html.UnescapeString(m[1])
+	}
+	filtered := []string{`name="period" value="90d" checked`, `aria-pressed="true" name="tag"`}
+	// the filter form's answer brings its own poll, whose answer keeps the filter
+	p := e.get(projPath+"/incidents?partial=main&period=90d&tag=prod", true)
+	p.has(t, filtered...)
+	polled := e.get(at(p, pollRe), true)
+	polled.has(t, filtered...)
+	if at(polled, pollRe) != at(p, pollRe) {
+		t.Error("the poll's address drifts")
+	}
+	if full := e.get(projPath+"/incidents?period=90d", false); strings.Count(full.body, "every 15s") != 1 {
+		t.Error("the page polls once")
+	}
+	ack := at(p, ackRe)
+	acked := e.post(ack, nil, true)
+	acked.has(t, filtered...)
+	if at(acked, pollRe) != at(p, pollRe) {
+		t.Error("the poll after Ack lost the filters")
+	}
+	if r := e.post(ack, nil, false); r.code != 303 || r.hdr.Get("Location") != projPath+"/incidents?period=90d&tag=prod" {
+		t.Errorf("plain ack: %d %s", r.code, r.hdr.Get("Location"))
 	}
 }
 

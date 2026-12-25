@@ -3,10 +3,12 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,6 +66,7 @@ func (h *Web) listData(c *reqCtx) (monitorsData, error) {
 	}
 	d := monitorsData{base: h.baseFor(c, "Monitors", "monitors"), Total: len(all), PingBase: h.pingBase(), PingKey: h.pingKeyFor(c), NewPath: c.projectPath() + "/m/new"}
 	d.Query, d.FilterState, d.FilterTag = filter.Query, string(filter.State), filter.Tag
+	d.LiveSearch = true
 	counts := map[domain.State]int{}
 	tagCounts := map[string]int{}
 	for _, m := range all {
@@ -271,7 +274,7 @@ func (h *Web) row(c *reqCtx, m *domain.Monitor, current bool, points []float64) 
 	path := c.projectPath() + "/m/" + m.Slug
 	row := ui.MonitorRowProps{
 		State: string(m.State), Name: m.Name, Slug: m.Slug, Kind: string(m.Kind), Tags: m.Tags, Href: path, Current: current,
-		Attrs: ui.Attr("hx-get", path) + ui.Attr("hx-target", "#drawer") + ui.Attr("hx-push-url", "true"),
+		Attrs: ui.Attr("id", "row-"+m.Slug) + ui.Attr("hx-get", path) + ui.Attr("hx-target", "#drawer") + ui.Attr("hx-push-url", "true"),
 	}
 	if m.Pull != nil {
 		row.Points = points
@@ -337,10 +340,11 @@ func (h *Web) monitors(c *reqCtx) error {
 	}
 	switch c.r.URL.Query().Get("partial") {
 	case "list":
-		return h.render(c, http.StatusOK, "monitors", "monitors-list", d)
+		return h.render(c, http.StatusOK, "monitors", "monitors-poll", d)
 	case "main":
 		return h.render(c, http.StatusOK, "monitors", "monitors-main", d)
 	case "drawer-empty":
+		c.title = "Monitors"
 		return h.render(c, http.StatusOK, "monitors", "drawer", (*drawerData)(nil))
 	}
 	if c.htmx() {
@@ -592,7 +596,7 @@ func (h *Web) summaryLine(c *reqCtx, m *domain.Monitor, loc *time.Location) stri
 }
 
 func obsRowFor(o *domain.Observation, loc *time.Location, match string) obsRow {
-	row := obsRow{Clock: view.Clock(o.At, loc), Abs: view.Abs(o.At, loc)}
+	row := obsRow{ID: "obs-" + o.ID, Clock: view.Clock(o.At, loc), Abs: view.Abs(o.At, loc)}
 	// the absolute time leads the facts: a touch screen cannot hover the clock
 	row.Facts = append([][2]string{{"at", row.Abs}}, obsFacts(o)...)
 	if msg, ok := o.Detail["msg"].(string); ok && len(msg) > 80 {
@@ -807,6 +811,7 @@ func (h *Web) monitor(c *reqCtx) error {
 		return err
 	}
 	if c.htmx() {
+		c.title = m.Name
 		return h.render(c, http.StatusOK, "monitors", "drawer", dd)
 	}
 	d, err := h.listData(c)
@@ -849,6 +854,7 @@ func (h *Web) afterAction(c *reqCtx) error {
 		if err != nil {
 			return err
 		}
+		c.title = m.Name
 		return h.render(c, http.StatusOK, "monitors", "drawer", dd)
 	}
 	http.Redirect(c.w, c.r, path, http.StatusSeeOther)
@@ -1092,6 +1098,14 @@ func parseMonitorForm(values map[string][]string, f *formData) *domain.Monitor {
 		v := ""
 		if vs := values[k]; len(vs) > 0 {
 			v = strings.TrimSpace(vs[0])
+			switch k {
+			case "headers", "ca_pem": // textareas post CRLF
+				v = strings.ReplaceAll(v, "\r\n", "\n")
+			case "send": // the bytes to write, line ends included
+				v = crlf(vs[0])
+			default: // a one-line input cannot hold a line break
+				v = lineBreaks.Replace(v)
+			}
 		}
 		f.Values[k] = v
 		return v
@@ -1134,8 +1148,7 @@ func parseMonitorForm(values map[string][]string, f *formData) *domain.Monitor {
 		f.SchedulePlaceholder = "0 3 * * *"
 		spec.Schedule.Cron = schedule
 	default:
-		f.SchedulePlaceholder = "Mon..Fri 09:00"
-		f.Errors["schedule"] = "OnCalendar schedules arrive later in phase 1; use Period or Cron."
+		f.Errors["schedule"] = "Use a period or a cron expression."
 	}
 	spec.Timezone = get("timezone")
 	if v := get("grace"); v != "" {
@@ -1190,6 +1203,59 @@ func parseMonitorForm(values map[string][]string, f *formData) *domain.Monitor {
 	m.Heartbeat = spec
 	f.AdvancedOpen = f.AdvancedOpen || f.Errors["failure_threshold"] != "" || f.Errors["recovery_threshold"] != "" || f.Errors["tolerance"] != "" || f.Errors["max_runtime"] != "" || f.Errors["methods"] != "" || f.Errors["body_limit"] != ""
 	return m
+}
+
+var lineBreaks = strings.NewReplacer("\r", "", "\n", "")
+
+// crlf writes every line end as a browser posts it from a textarea.
+func crlf(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.ReplaceAll(s, "\n", "\r\n")
+}
+
+// keepUnshown puts the edited fields of posted on top of the stored spec,
+// so a save keeps what the form cannot show: an HTTP body, a second body
+// match, a list of ping methods, a value whose spelling the field changed.
+// An edited field is one that differs from what the form showed for cur.
+func (h *Web) keepUnshown(c *reqCtx, cur, posted *domain.Monitor) {
+	form := h.formFromMonitor(c, cur)
+	form.Values["kind"], form.Values["pull_form"] = string(cur.Kind), "1"
+	shown := parseMonitorForm(valuesOf(form.Values), &form)
+	var specs [3]map[string]any
+	for i, m := range []*domain.Monitor{cur, shown, posted} {
+		m.Normalize()
+		raw, err := m.SpecJSON()
+		if err != nil || json.Unmarshal(raw, &specs[i]) != nil {
+			return // another kind's fields; the service refuses them
+		}
+	}
+	mergeEdits(specs[0], specs[1], specs[2])
+	if raw, err := json.Marshal(specs[0]); err == nil {
+		_ = posted.SetSpecJSON(raw)
+	}
+}
+
+// mergeEdits applies the difference between shown and posted to stored.
+func mergeEdits(stored, shown, posted map[string]any) {
+	for k, v := range posted {
+		if reflect.DeepEqual(shown[k], v) {
+			continue
+		}
+		st, ok1 := stored[k].(map[string]any)
+		sh, ok2 := shown[k].(map[string]any)
+		po, ok3 := v.(map[string]any)
+		if ok1 && ok2 && ok3 {
+			mergeEdits(st, sh, po)
+			continue
+		}
+		stored[k] = v
+	}
+	for k := range shown {
+		if _, ok := posted[k]; !ok {
+			delete(stored, k)
+		}
+	}
 }
 
 // parsePull reads the pull fields into m.Pull, collecting parse errors.
@@ -1440,16 +1506,17 @@ func capitalise(s string) string {
 }
 
 func (h *Web) renderForm(c *reqCtx, status int, f formData) error {
+	title := "New monitor"
+	if f.Edit {
+		title = "Edit " + f.Values["name"]
+	}
 	if c.htmx() {
+		c.title = title
 		return h.render(c, status, "monitor_form", "monitor-form", f)
 	}
 	d, err := h.listData(c)
 	if err != nil {
 		return err
-	}
-	title := "New monitor"
-	if f.Edit {
-		title = "Edit " + f.Values["name"]
 	}
 	page := formPage{base: d.base, List: d, Form: f}
 	page.Title = title
@@ -1529,8 +1596,29 @@ func (h *Web) editMonitor(c *reqCtx) error {
 		return err
 	}
 	f := h.formFromMonitor(c, m)
+	if q := c.r.URL.Query(); q.Has("name") {
+		m = h.switchedForm(c, m, q, &f)
+	}
 	h.fillHints(c, &f, m)
 	return h.renderForm(c, http.StatusOK, f)
+}
+
+// switchedForm fills f with what was typed when a choice in the form asks
+// for other fields. A field that was not on screen shows its stored value.
+func (h *Web) switchedForm(c *reqCtx, cur *domain.Monitor, q url.Values, f *formData) *domain.Monitor {
+	for k, v := range f.Values {
+		// an unticked box is sent as nothing at all
+		if !q.Has(k) && k != "follow_redirects" && k != "verify_tls" {
+			q.Set(k, v)
+		}
+	}
+	q.Set("kind", string(cur.Kind))
+	q.Set("slug", cur.Slug)
+	m := parseMonitorForm(q, f)
+	f.Errors = map[string]string{} // a switch is not a submit
+	f.AdvancedOpen = true          // that is where the choices are
+	h.keepUnshown(c, cur, m)
+	return m
 }
 
 func (h *Web) updateMonitor(c *reqCtx) error {
@@ -1546,6 +1634,7 @@ func (h *Web) updateMonitor(c *reqCtx) error {
 	m.Slug, m.Kind = cur.Slug, cur.Kind
 	delete(f.Errors, "kind")
 	f.Values["slug"], f.Kind = cur.Slug, string(cur.Kind)
+	h.keepUnshown(c, cur, m)
 	h.fillHints(c, &f, m)
 	if len(f.Errors) > 0 {
 		probe := *m
@@ -1571,7 +1660,12 @@ func (h *Web) previewMonitor(c *reqCtx) error {
 	f := h.newForm(c, "")
 	m := parseMonitorForm(c.r.PostForm, &f)
 	if slug := c.r.PathValue("slug"); slug != "" {
+		cur, err := h.svc.MonitorBySlug(c.r.Context(), c.scope, slug)
+		if err != nil {
+			return err
+		}
 		m.Slug = slug
+		h.keepUnshown(c, cur, m)
 	}
 	h.fillHints(c, &f, m)
 	if f.Errors["schedule"] != "" {

@@ -5,15 +5,30 @@
 (function () {
   'use strict';
 
+  // Copies text and says so on the button. The clipboard API exists only
+  // over HTTPS and on localhost; elsewhere the browser's own copy command
+  // does it, and when that is refused the text stays selected for the keys.
+  function copy(b) {
+    var t = b.getAttribute('data-copy'), label = b.__label = b.__label || b.textContent;
+    var say = function (s, ms) { b.textContent = s; clearTimeout(b.__timer); b.__timer = setTimeout(function () { b.textContent = label; }, ms); };
+    var byHand = function () {
+      var a = document.createElement('textarea');
+      a.className = 'vk-sr'; a.readOnly = true; a.value = t; a.setAttribute('aria-label', 'Text to copy');
+      b.after(a); a.focus({ preventScroll: true }); a.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+      if (ok) { a.remove(); b.focus({ preventScroll: true }); say('Copied', 1400); return; }
+      a.addEventListener('blur', function () { a.remove(); });
+      say(/Mac|iPhone|iPad/.test(navigator.platform) ? 'Press Cmd+C' : 'Press Ctrl+C', 6000);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { say('Copied', 1400); }, byHand); else byHand();
+  }
+
   function wire(root) {
     root = root || document;
     root.querySelectorAll('[data-copy]').forEach(function (b) {
       if (b.__vk) return; b.__vk = 1;
-      b.addEventListener('click', function () {
-        var t = b.getAttribute('data-copy');
-        var done = function () { var l = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = l; }, 1400); };
-        if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () {});
-      });
+      b.addEventListener('click', function () { copy(b); });
     });
     root.querySelectorAll('.vk-switch').forEach(function (s) {
       if (s.__vk) return; s.__vk = 1;
@@ -24,12 +39,15 @@
       });
     });
     root.querySelectorAll('[data-confirm]').forEach(function (b) {
-      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer;
+      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer, at;
       b.addEventListener('click', function (e) {
         if (!b.hasAttribute('data-armed')) {
           e.preventDefault(); e.stopImmediatePropagation();
           b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm');
+          at = Date.now();
           timer = setTimeout(function () { b.removeAttribute('data-armed'); b.textContent = label; }, 4000);
+        } else if (Date.now() - at < 500) { // the second half of a double-click
+          e.preventDefault(); e.stopImmediatePropagation();
         } else { clearTimeout(timer); }
       }, true);
     });
@@ -120,6 +138,9 @@
     return m ? m.getAttribute('content') : '';
   }
 
+  // shown is the path of the monitor the drawer showed last.
+  var shown = '';
+
   // Beside an open drawer the list drops its tags column (the drawer
   // shows them); with nothing selected the list takes the full width.
   // The server renders the drawer only when a monitor is open; the
@@ -137,6 +158,13 @@
     var empty = !drawer.firstElementChild || !!drawer.querySelector('[data-empty]');
     var wasFull = page.classList.contains('vk-page--full');
     drawer.style.display = empty ? 'none' : '';
+    // the row of the open monitor is marked, however it was opened
+    var body = drawer.querySelector('#drawer-body[hx-get]'), form = drawer.querySelector('#monitor-form');
+    var path = body ? body.getAttribute('hx-get') : form ? form.getAttribute('action').replace(/\/edit$/, '') : '';
+    if (path) shown = path;
+    document.querySelectorAll('#list a.vk-row').forEach(function (r) {
+      if (path && r.getAttribute('href') === path) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current');
+    });
     page.classList.toggle('vk-page--full', empty);
     // under 960px the drawer is the page: start it at the top, not where the list was scrolled to
     if (wasFull && !empty && window.matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
@@ -152,6 +180,7 @@
   });
   document.addEventListener('DOMContentLoaded', function () {
     wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer();
+    focus(invalid(document));
     // the tab strip scrolls sideways on phones: keep the current tab in view
     var tab = document.querySelector('.vk-tab[aria-current]');
     if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -165,12 +194,132 @@
     var t = csrf();
     if (!t || !e.detail) return;
     var ctx = e.detail.ctx || e.detail;
+    ctx.__at = Date.now();
     var req = ctx.request || ctx;
     var headers = req.headers || ctx.headers;
     if (headers) headers['X-CSRF-Token'] = t;
     var method = String(req.method || 'GET').toUpperCase();
     var body = req.body;
     if (method !== 'GET' && body && typeof body.has === 'function' && !body.has('_csrf')) body.append('_csrf', t);
+  });
+
+  // A poll morphs its region into the new markup, so focus, the scroll
+  // position and a half-read row survive. Whether a <details> is open is
+  // the reader's choice, and an open observation row is left alone: it
+  // never changes, and its body was loaded into it.
+  htmx.config.morphIgnore.push('open');
+  htmx.config.morphSkip += ', .vk-obsrow[open]';
+
+  // One error Notice for a request that failed, above what was being done:
+  // the page keeps what it showed, a form keeps what was typed. vink sends
+  // the Notice itself; anything else (a proxy's error page, no answer at
+  // all) gets one from here. The next request that works takes it away; a
+  // poll takes away only a poll's.
+  var note = null;
+  function notice(title, text) {
+    return '<div class="vk-notice vk-notice--error" role="alert"><i class="vk-glyph vk-glyph--down" aria-hidden="true"></i><div class="vk-notice__text"><p><b class="vk-notice__title">' + title + '</b> ' + text + '</p></div></div>';
+  }
+  function polled(ctx) { return !!ctx.sourceEvent && ctx.sourceEvent.type === 'every'; }
+  function say(ctx, from, html) {
+    var t = document.createElement('template');
+    t.innerHTML = html;
+    var n = t.content.firstElementChild, poll = polled(ctx);
+    if (note && note.isConnected && poll && note.textContent === n.textContent) return; // said already
+    if (note) note.remove();
+    note = n;
+    note.__poll = poll;
+    var box = from.closest('#tab, .vk-drawer') || document.querySelector('main');
+    var head = box.matches('main') && box.querySelector('.vk-main__head');
+    if (head) head.after(note); else box.prepend(note);
+    if (!poll) note.scrollIntoView({ block: 'nearest' });
+  }
+  document.addEventListener('htmx:after:request', function (e) {
+    var ctx = e.detail.ctx, status = ctx.response.status, form = document.getElementById('monitor-form');
+    var token = ctx.response.headers.get('X-CSRF-Token');
+    if (token) {
+      document.querySelector('meta[name="csrf-token"]').setAttribute('content', token);
+      document.querySelectorAll('input[name="_csrf"]').forEach(function (i) { i.value = token; });
+    }
+    if (status >= 400 && status !== 422) {
+      e.preventDefault(); // no swap
+      var own = ctx.text.indexOf('<div class="vk-notice') === 0;
+      say(ctx, ctx.sourceElement, own ? ctx.text : notice('That did not work.', 'The answer was an error ' + status + ' that did not come from vink. Try again.'));
+    } else if (ctx.hx.redirect && ctx.request.method === 'GET' && form) {
+      // signed out while a monitor is being written: stay, the form would be lost
+      e.preventDefault();
+      say(ctx, form, notice('You are signed out.', 'Sign in again <a class="vk-link" target="_blank" href="' + ctx.hx.redirect.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">in a new tab</a>, then come back and save.'));
+    } else if (note && (note.__poll || !polled(ctx))) { note.remove(); note = null; }
+  });
+  document.addEventListener('htmx:error', function (e) {
+    var ctx = e.detail.ctx;
+    if (!ctx || ctx.response) return;
+    // a request that a newer one replaced is no failure; one that ran into the time limit is
+    if (e.detail.error && e.detail.error.name === 'AbortError' && Date.now() - ctx.__at < htmx.config.defaultTimeout) return;
+    say(ctx, ctx.sourceElement, notice('vink did not answer.', polled(ctx) ? 'What you see may be out of date.' : 'Check the connection and try again.'));
+  });
+
+  // While a request runs, the button that sent it is dimmed and takes no
+  // second click. It is not disabled: that would drop the focus.
+  document.addEventListener('htmx:before:request', function (e) {
+    var ctx = e.detail.ctx;
+    if (polled(ctx)) return;
+    var b = ctx.request.submitter || ctx.sourceElement;
+    if (b.matches('.vk-btn, .vk-switch')) { ctx.__busy = b; b.setAttribute('aria-busy', 'true'); }
+    // what had the focus, and the incident it belongs to: see below
+    ctx.__from = document.activeElement !== document.body ? document.activeElement : b;
+    ctx.__row = ctx.__from.closest('.vk-irow[id]');
+    ctx.__inDrawer = !!ctx.__from.closest('#drawer');
+  });
+  document.addEventListener('htmx:finally:request', function (e) {
+    if (e.detail.ctx.__busy) e.detail.ctx.__busy.removeAttribute('aria-busy');
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[aria-busy="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // Focus follows what a click or a key brought up: the field to correct,
+  // the drawer that opened, the row it was opened from, and otherwise the
+  // same control again, where the swap replaced it.
+  function focus(el, opts) {
+    if (!el) return false;
+    if (!el.matches('a[href], button, input, select, textarea')) el.setAttribute('tabindex', '-1');
+    el.focus(opts);
+    return document.activeElement === el;
+  }
+  function invalid(root) { return root.querySelector('[aria-invalid="true"]'); }
+  function ownText(el) { return Array.prototype.filter.call(el.childNodes, function (n) { return n.nodeType === 3; }).map(function (n) { return n.data; }).join(''); }
+  function twin(el, root) {
+    if (el.id) { var same = document.getElementById(el.id); return same && root.contains(same) ? same : null; }
+    var other = { 'pause-form': 'resume-form', 'resume-form': 'pause-form' }[el.getAttribute('form')];
+    return Array.prototype.find.call(root.querySelectorAll(el.tagName), function (x) {
+      if (other && x.getAttribute('form') === other) return true;
+      if (el.matches('.vk-chip')) return x.matches('.vk-chip') && x.name === el.name && ownText(x) === ownText(el);
+      if (el.name) return x.name === el.name && x.value === el.value;
+      return ['form', 'href', 'hx-post', 'hx-get'].some(function (a) { return el.hasAttribute(a) && x.getAttribute(a) === el.getAttribute(a); });
+    }) || null;
+  }
+  document.addEventListener('htmx:after:swap', function (e) {
+    var ctx = e.detail.ctx, from = ctx.__from, drawer = document.getElementById('drawer');
+    if (polled(ctx) || !from) return;
+    var lost = document.activeElement === document.body || !document.activeElement;
+    var t = typeof ctx.target === 'string' ? document.querySelector(ctx.target) : ctx.target;
+    if (!t || !t.isConnected) return;
+    if (ctx.response && ctx.response.status === 422) { focus(invalid(t)); return; }
+    if (t === drawer) {
+      if (drawer.querySelector('[data-empty]')) {
+        if (!lost) return;
+        var row = Array.prototype.find.call(document.querySelectorAll('#list a.vk-row'), function (r) { return r.getAttribute('href') === shown; });
+        focus(row || document.querySelector('[data-create]'));
+      } else if (ctx.__inDrawer && focus(twin(from, drawer), { preventScroll: true })) {
+        return;
+      } else if (!drawer.contains(document.activeElement)) {
+        focus(drawer.querySelector('.vk-drawer__title'), { preventScroll: true });
+      }
+      return;
+    }
+    if (!lost) return;
+    var irow = ctx.__row && document.getElementById(ctx.__row.id);
+    focus(irow ? irow.querySelector('a') : twin(from, t) || t.querySelector('h1, h2') || document.querySelector('main h1'), { preventScroll: true });
   });
 
   document.addEventListener('keydown', function (e) {

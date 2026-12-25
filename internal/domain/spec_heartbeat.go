@@ -9,7 +9,7 @@ import (
 	"github.com/w4jnl/vink/internal/schedule"
 )
 
-// Schedule is exactly one of period or cron. OnCalendar is phase 1.
+// Schedule is exactly one of period or cron.
 type Schedule struct {
 	Period Duration `json:"period,omitempty" yaml:"period,omitempty"`
 	Cron   string   `json:"cron,omitempty" yaml:"cron,omitempty"`

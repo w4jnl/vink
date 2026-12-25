@@ -1,6 +1,6 @@
 # Segmented
 
-Two to seven short options in one control: Period, Cron or OnCalendar; ro or rw; Once or Weekly; weekdays.
+Two to seven short options in one control: Period or Cron; ro or rw; Once or Weekly; weekdays.
 
 **Provide** `name`, `label` (the group's accessible name), `options` (strings or `{value, label}`), `value`; `multi: true` for several at once (weekdays), `mono` for data values.
 
