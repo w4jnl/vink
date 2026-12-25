@@ -90,6 +90,44 @@ func TestContextsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestWritePrivate(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "target"), filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for _, path := range []string{filepath.Join(dir, "new"), target, link} {
+		if err := os.Chmod(target, 0o644); err != nil { //nolint:gosec // G302: the open mode is the point
+			t.Fatal(err)
+		}
+		if err := WritePrivate(path, []byte("secret "+path)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "secret "+path || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, %q", path, info.Mode().Perm(), got)
+		}
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v %v", info, err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 3 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+	if err := WritePrivate(os.DevNull, []byte("x")); err != nil {
+		t.Errorf("a device: %v", err)
+	}
+	if err := WritePrivate(filepath.Join(dir, "none", "x"), []byte("x")); err == nil {
+		t.Error("a missing directory must fail")
+	}
+}
+
 func TestClientDoAndErrors(t *testing.T) {
 	var gotAuth, gotUA string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -530,6 +530,45 @@ func TestApplyAndExport(t *testing.T) {
 	}
 }
 
+// TestSecretsReplaceAnOpenFile: export --secrets and import -o, which
+// write secrets, leave a file only its owner reads, also over one that
+// others could read.
+func TestSecretsReplaceAnOpenFile(t *testing.T) {
+	e := newCLIEnv(t)
+	dir := t.TempDir()
+	kuma := filepath.Join(dir, "kuma.json")
+	if err := os.WriteFile(kuma, []byte(`{"version":"1.23.3","notificationList":[],"monitorList":[{"id":1,"name":"Home page","type":"http","url":"https://example.com/"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		mode os.FileMode
+	}{
+		{[]string{"export", "--secrets"}, 0o600},
+		{[]string{"import", "kuma", "-f", kuma}, 0o600},
+		{[]string{"export"}, 0o644},
+	} {
+		path := filepath.Join(dir, "vink.yaml")
+		if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // G302: the open mode is the point
+			t.Fatal(err)
+		}
+		if _, errs, code := e.run("", append(tc.args, "-o", path)...); code != 0 {
+			t.Fatalf("%v: %d %s", tc.args, code, errs)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := os.ReadFile(path)
+		if info.Mode().Perm() != tc.mode || !strings.HasPrefix(string(text), "version: 1") {
+			t.Errorf("%v: mode %v, want %v: %s", tc.args, info.Mode().Perm(), tc.mode, text)
+		}
+	}
+}
+
 func TestImportCommands(t *testing.T) {
 	e := newCLIEnv(t)
 	dir := t.TempDir()

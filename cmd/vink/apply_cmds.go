@@ -129,11 +129,12 @@ func newExportCmd(g *globals) *cobra.Command {
 				_, err := cmd.OutOrStdout().Write(raw)
 				return err
 			}
-			mode := os.FileMode(0o644)
 			if secrets {
-				mode = 0o600
+				err = cli.WritePrivate(out, raw)
+			} else {
+				err = os.WriteFile(out, raw, 0o644) //nolint:gosec // without --secrets the file holds none
 			}
-			if err := os.WriteFile(out, raw, mode); err != nil {
+			if err != nil {
 				return cli.UserError("%v", err)
 			}
 			if !f.quiet {
