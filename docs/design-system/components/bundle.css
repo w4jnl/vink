@@ -14,7 +14,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .vk-btn:focus-visible, .vk-chip:focus-visible, .vk-input:focus-visible, .vk-row:focus-visible, .vk-copy:focus-visible, .vk-top a:focus-visible, .vk-top button:focus-visible,
 .vk-tab:focus-visible, .vk-switch:focus-visible, .vk-details > summary:focus-visible, .vk-check input:focus-visible, .vk-pick__box:focus-visible, .vk-irow__name:focus-visible, .vk-link:focus-visible,
 .vk-seg__opt input:focus-visible + span, .vk-kindopt input:focus-visible + .vk-kindopt__card, .vk-top summary:focus-visible, .vk-menu__item:focus-visible, .vk-menu__act:focus-visible, .vk-srow__link:focus-visible, .vk-audit__sum:focus-visible,
-.vk-obsrow > .vk-obs:focus-visible, .vk-ping__url:focus-visible, .vk-code:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.vk-obsrow > .vk-obs:focus-visible, .vk-ping__url:focus-visible, .vk-code:focus-visible, .vk-drawer__title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* state glyphs: shape carries the state, colour repeats it */
 .vk-glyph { display: inline-block; flex: none; width: 10px; height: 10px; box-sizing: border-box; }

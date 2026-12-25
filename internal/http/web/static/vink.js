@@ -138,6 +138,9 @@
     return m ? m.getAttribute('content') : '';
   }
 
+  // shown is the path of the monitor the drawer showed last.
+  var shown = '';
+
   // Beside an open drawer the list drops its tags column (the drawer
   // shows them); with nothing selected the list takes the full width.
   // The server renders the drawer only when a monitor is open; the
@@ -155,6 +158,13 @@
     var empty = !drawer.firstElementChild || !!drawer.querySelector('[data-empty]');
     var wasFull = page.classList.contains('vk-page--full');
     drawer.style.display = empty ? 'none' : '';
+    // the row of the open monitor is marked, however it was opened
+    var body = drawer.querySelector('#drawer-body[hx-get]'), form = drawer.querySelector('#monitor-form');
+    var path = body ? body.getAttribute('hx-get') : form ? form.getAttribute('action').replace(/\/edit$/, '') : '';
+    if (path) shown = path;
+    document.querySelectorAll('#list a.vk-row').forEach(function (r) {
+      if (path && r.getAttribute('href') === path) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current');
+    });
     page.classList.toggle('vk-page--full', empty);
     // under 960px the drawer is the page: start it at the top, not where the list was scrolled to
     if (wasFull && !empty && window.matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
@@ -170,6 +180,7 @@
   });
   document.addEventListener('DOMContentLoaded', function () {
     wire(document); popovers(document); menuFilters(document); pickAll(document); favicon(); syncDrawer();
+    focus(invalid(document));
     // the tab strip scrolls sideways on phones: keep the current tab in view
     var tab = document.querySelector('.vk-tab[aria-current]');
     if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -254,6 +265,10 @@
     if (polled(ctx)) return;
     var b = ctx.request.submitter || ctx.sourceElement;
     if (b.matches('.vk-btn, .vk-switch')) { ctx.__busy = b; b.setAttribute('aria-busy', 'true'); }
+    // what had the focus, and the incident it belongs to: see below
+    ctx.__from = document.activeElement !== document.body ? document.activeElement : b;
+    ctx.__row = ctx.__from.closest('.vk-irow[id]');
+    ctx.__inDrawer = !!ctx.__from.closest('#drawer');
   });
   document.addEventListener('htmx:finally:request', function (e) {
     if (e.detail.ctx.__busy) e.detail.ctx.__busy.removeAttribute('aria-busy');
@@ -261,6 +276,51 @@
   document.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('[aria-busy="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+
+  // Focus follows what a click or a key brought up: the field to correct,
+  // the drawer that opened, the row it was opened from, and otherwise the
+  // same control again, where the swap replaced it.
+  function focus(el, opts) {
+    if (!el) return false;
+    if (!el.matches('a[href], button, input, select, textarea')) el.setAttribute('tabindex', '-1');
+    el.focus(opts);
+    return document.activeElement === el;
+  }
+  function invalid(root) { return root.querySelector('[aria-invalid="true"]'); }
+  function ownText(el) { return Array.prototype.filter.call(el.childNodes, function (n) { return n.nodeType === 3; }).map(function (n) { return n.data; }).join(''); }
+  function twin(el, root) {
+    if (el.id) { var same = document.getElementById(el.id); return same && root.contains(same) ? same : null; }
+    var other = { 'pause-form': 'resume-form', 'resume-form': 'pause-form' }[el.getAttribute('form')];
+    return Array.prototype.find.call(root.querySelectorAll(el.tagName), function (x) {
+      if (other && x.getAttribute('form') === other) return true;
+      if (el.matches('.vk-chip')) return x.matches('.vk-chip') && x.name === el.name && ownText(x) === ownText(el);
+      if (el.name) return x.name === el.name && x.value === el.value;
+      return ['form', 'href', 'hx-post', 'hx-get'].some(function (a) { return el.hasAttribute(a) && x.getAttribute(a) === el.getAttribute(a); });
+    }) || null;
+  }
+  document.addEventListener('htmx:after:swap', function (e) {
+    var ctx = e.detail.ctx, from = ctx.__from, drawer = document.getElementById('drawer');
+    if (polled(ctx) || !from) return;
+    var lost = document.activeElement === document.body || !document.activeElement;
+    var t = typeof ctx.target === 'string' ? document.querySelector(ctx.target) : ctx.target;
+    if (!t || !t.isConnected) return;
+    if (ctx.response && ctx.response.status === 422) { focus(invalid(t)); return; }
+    if (t === drawer) {
+      if (drawer.querySelector('[data-empty]')) {
+        if (!lost) return;
+        var row = Array.prototype.find.call(document.querySelectorAll('#list a.vk-row'), function (r) { return r.getAttribute('href') === shown; });
+        focus(row || document.querySelector('[data-create]'));
+      } else if (ctx.__inDrawer && focus(twin(from, drawer), { preventScroll: true })) {
+        return;
+      } else if (!drawer.contains(document.activeElement)) {
+        focus(drawer.querySelector('.vk-drawer__title'), { preventScroll: true });
+      }
+      return;
+    }
+    if (!lost) return;
+    var irow = ctx.__row && document.getElementById(ctx.__row.id);
+    focus(irow ? irow.querySelector('a') : twin(from, t) || t.querySelector('h1, h2') || document.querySelector('main h1'), { preventScroll: true });
+  });
 
   document.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';
