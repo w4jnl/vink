@@ -2752,6 +2752,7 @@ func postedAs(p page) url.Values {
 	}
 	for _, ta := range textareaRe.FindAllStringSubmatch(form, -1) {
 		v := strings.ReplaceAll(html.UnescapeString(ta[2]), "\r\n", "\n")
+		v = strings.TrimPrefix(v, "\n") // as the HTML parser does
 		out.Set(ta[1], strings.ReplaceAll(v, "\n", "\r\n"))
 	}
 	for _, sel := range selectRe.FindAllStringSubmatch(form, -1) {
@@ -2809,6 +2810,11 @@ func TestEditFormKeepsWhatItDoesNotShow(t *testing.T) {
 			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 6379, Send: "PING\n"}})},
 			field: "port", value: "6380",
 			check: func(m *domain.Monitor) bool { return m.Pull.TCP.Send == "PING\n" && m.Pull.TCP.Port == 6380 },
+		},
+		"tcp-send-empty-line": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 25, Send: "\r\n\r\nQUIT\r\n"}})},
+			field: "port", value: "26",
+			check: func(m *domain.Monitor) bool { return m.Pull.TCP.Send == "\r\n\r\nQUIT\r\n" && m.Pull.TCP.Port == 26 },
 		},
 		"beat-methods": {
 			m:     domain.Monitor{Kind: domain.KindHeartbeat, Heartbeat: &domain.HeartbeatSpec{Schedule: domain.Schedule{Period: domain.MustDuration("1h")}, Methods: []string{"GET", "POST"}, BodyLimit: 1500}},

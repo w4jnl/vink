@@ -350,7 +350,11 @@ func Field(p FieldProps) HTML {
 		if rows == 0 {
 			rows = 3
 		}
-		el = `<textarea class="` + cls + ` vk-input--area"` + attrs + ` rows="` + strconv.Itoa(rows) + `" placeholder="` + esc(p.Placeholder) + `"` + p.Attrs + `>` + esc(p.Value) + `</textarea>`
+		first := "" // HTML drops one line break right after the tag
+		if strings.HasPrefix(p.Value, "\n") || strings.HasPrefix(p.Value, "\r") {
+			first = "\n"
+		}
+		el = `<textarea class="` + cls + ` vk-input--area"` + attrs + ` rows="` + strconv.Itoa(rows) + `" placeholder="` + esc(p.Placeholder) + `"` + p.Attrs + `>` + first + esc(p.Value) + `</textarea>`
 	default:
 		typ := p.Type
 		if typ == "" {

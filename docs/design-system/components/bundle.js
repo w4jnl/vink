@@ -66,7 +66,7 @@
     if (p.otp) attrs += ' inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"';
     var el;
     if (ctl === 'select') el = '<span class="vk-select"><select class="' + cls + '"' + attrs + '>' + opts(p.options, p.value) + '</select></span>';
-    else if (ctl === 'textarea') el = '<textarea class="' + cls + ' vk-input--area"' + attrs + ' rows="' + (p.rows || 3) + '" placeholder="' + esc(p.placeholder) + '">' + esc(p.value) + '</textarea>';
+    else if (ctl === 'textarea') el = '<textarea class="' + cls + ' vk-input--area"' + attrs + ' rows="' + (p.rows || 3) + '" placeholder="' + esc(p.placeholder) + '">' + (/^[\r\n]/.test(p.value || '') ? '\n' : '') + esc(p.value) + '</textarea>'; /* HTML drops one line break right after the tag */
     else {
       el = '<input class="' + cls + '"' + attrs + ' type="' + esc(p.type || 'text') + '" value="' + esc(p.value) + '" placeholder="' + esc(p.placeholder) + '"' + (p.autocomplete && !p.otp ? ' autocomplete="' + esc(p.autocomplete) + '"' : '') + '>';
       if (p.prefix || p.suffix) el = '<span class="vk-affix">' + (p.prefix ? '<span class="vk-affix__text">' + esc(p.prefix) + '</span>' : '') + el +
