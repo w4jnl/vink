@@ -2869,3 +2869,53 @@ func TestEditFormKeepsWhatItDoesNotShow(t *testing.T) {
 	form := postedAs(e.get(projPath+"/m/api/edit", false))
 	e.post(projPath+"/m/api/preview", form, true).has(t, "not_contains", "body:")
 }
+
+// TestTitlesNameThePage covers the browser tab's title on tabbed pages
+// and on the partials htmx swaps into the drawer.
+func TestTitlesNameThePage(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("nightly")
+	if err := e.svc.SetInstanceAdmin(context.Background(), domain.Scope{InstanceAdmin: true, Actor: "test"}, "j", true); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		projPath + "/settings/channels": "Channels · Settings",
+		projPath + "/settings/pages":    "Status pages · Settings",
+		"/o/homelab/admin/members":      "Members · Homelab settings",
+		"/o/homelab/admin/audit":        "Audit log · Homelab settings",
+		"/admin/users":                  "Users · Instance",
+	} {
+		e.get(path, false).has(t, "<title>"+want+" · vink</title>")
+	}
+	for path, want := range map[string]string{
+		"/m/nightly":            "Nightly",
+		"/m/nightly/edit":       "Edit Nightly",
+		"/m/new":                "New monitor",
+		"?partial=drawer-empty": "Monitors",
+	} {
+		e.get(projPath+path, true).has(t, "<title>"+want+" · vink</title>")
+	}
+	if p := e.get(projPath+"?partial=list", true); strings.Contains(p.body, "<title>") {
+		t.Error("the list poll must not rename the tab")
+	}
+}
+
+// TestIncidentBadgeOffProjectPages: account, org and instance pages link
+// to a project, so they show its open incidents.
+func TestIncidentBadgeOffProjectPages(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job")
+	ctx := context.Background()
+	paths := []string{"/account", "/projects", "/o/homelab/admin/projects"}
+	badge := `<span class="vk-top__count" title="1 open">`
+	for _, path := range paths {
+		if p := e.get(path, false); strings.Contains(p.body, "vk-top__count") {
+			t.Errorf("%s: a badge with nothing open", path)
+		}
+	}
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	for _, path := range paths {
+		e.get(path, false).has(t, badge)
+	}
+}

@@ -172,6 +172,9 @@ type reqCtx struct {
 	org       *domain.Org
 	project   *domain.Project
 	now       time.Time
+	// title, set with a partial, becomes the browser tab's title when
+	// htmx swaps it in.
+	title string
 }
 
 func (c *reqCtx) htmx() bool { return c.r.Header.Get("HX-Request") == "true" }
@@ -398,6 +401,12 @@ func (h *Web) menus(c *reqCtx, b *base) {
 		switch {
 		case pick != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = pick.OrgSlug, pick.Slug, c.href("/o/"+pick.OrgSlug+"/p/"+pick.Slug)
+			// the section links lead to that project, so its open count shows
+			if sc, err := h.authn.UserScope(p, &pick.Project); err == nil {
+				if open, err := h.svc.ListIncidents(ctx, sc, true, 0, time.Time{}); err == nil {
+					b.OpenIncidents = len(open)
+				}
+			}
 		case c.org != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = c.org.Slug, "projects", c.href("/projects")
 		default:
@@ -576,6 +585,9 @@ func (h *Web) render(c *reqCtx, status int, page, name string, data any) error {
 	out, err := h.tmpl.Render(page, name, data)
 	if err != nil {
 		return err
+	}
+	if name != "layout" && c.title != "" {
+		out = append(out, "<title>"+esc(c.title)+" · vink</title>"...)
 	}
 	c.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if name != "layout" && status == http.StatusOK {

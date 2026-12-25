@@ -81,6 +81,9 @@ func (h *Web) agentsData(c *reqCtx, panel *agentPanel, created *noteData, drawer
 		return agentsData{}, err
 	}
 	ad.Drawer = drawer
+	if drawer != nil {
+		ad.Title = drawer.Name + " · " + c.org.Name + " settings"
+	}
 	d := agentsData{adminData: ad, Panel: panel, Created: created, Flash: c.r.URL.Query().Get("flash")}
 	ctx := c.r.Context()
 	agents, err := h.svc.ListAgents(ctx, c.scope)

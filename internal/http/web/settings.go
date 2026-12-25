@@ -155,11 +155,21 @@ func dayShort(t, now time.Time, loc *time.Location) string {
 	return lt.Format("2 Jan")
 }
 
+// tabTitle names a tabbed page in the browser: the tab, then the page.
+func tabTitle(tabs []ui.Tab, id, page string) string {
+	for _, t := range tabs {
+		if t.ID == id {
+			return t.Label + " · " + page
+		}
+	}
+	return page
+}
+
 func (h *Web) settingsData(c *reqCtx, tabName string, o settingsOpts) (settingsData, error) {
 	ctx := c.r.Context()
 	root := c.projectPath() + "/settings/"
 	d := settingsData{
-		base: h.baseFor(c, "Settings", "settings"), Tab: tabName, TabPath: root + tabName, Panel: o.panel,
+		base: h.baseFor(c, tabTitle(settingsTabs, tabName, "Settings"), "settings"), Tab: tabName, TabPath: root + tabName, Panel: o.panel,
 		KeysPath: root + "keys", RotatePath: root + "ping-key/rotate", CanSeePingKey: c.scope.CanSeePingKey(), CanAdmin: c.scope.CanAdminProject(),
 		NewKey: o.newKey, Form: o.keyForm, Flash: c.r.URL.Query().Get("flash"), FlashTone: "ok", AccessOptions: ui.Opts("ro", "ro", "rw", "rw"),
 	}

@@ -343,6 +343,7 @@ func (h *Web) monitors(c *reqCtx) error {
 	case "main":
 		return h.render(c, http.StatusOK, "monitors", "monitors-main", d)
 	case "drawer-empty":
+		c.title = "Monitors"
 		return h.render(c, http.StatusOK, "monitors", "drawer", (*drawerData)(nil))
 	}
 	if c.htmx() {
@@ -805,6 +806,7 @@ func (h *Web) monitor(c *reqCtx) error {
 		return err
 	}
 	if c.htmx() {
+		c.title = m.Name
 		return h.render(c, http.StatusOK, "monitors", "drawer", dd)
 	}
 	d, err := h.listData(c)
@@ -847,6 +849,7 @@ func (h *Web) afterAction(c *reqCtx) error {
 		if err != nil {
 			return err
 		}
+		c.title = m.Name
 		return h.render(c, http.StatusOK, "monitors", "drawer", dd)
 	}
 	http.Redirect(c.w, c.r, path, http.StatusSeeOther)
@@ -1498,16 +1501,17 @@ func capitalise(s string) string {
 }
 
 func (h *Web) renderForm(c *reqCtx, status int, f formData) error {
+	title := "New monitor"
+	if f.Edit {
+		title = "Edit " + f.Values["name"]
+	}
 	if c.htmx() {
+		c.title = title
 		return h.render(c, status, "monitor_form", "monitor-form", f)
 	}
 	d, err := h.listData(c)
 	if err != nil {
 		return err
-	}
-	title := "New monitor"
-	if f.Edit {
-		title = "Edit " + f.Values["name"]
 	}
 	page := formPage{base: d.base, List: d, Form: f}
 	page.Title = title
