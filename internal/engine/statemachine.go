@@ -71,12 +71,16 @@ func Apply(m *domain.Monitor, obs *domain.Observation, now time.Time, loc *time.
 		case domain.SignalLog:
 			// informational only
 		default:
-			if d.RunStartedAt != nil && (obs.RunID == "" || obs.RunID == d.RunID) {
-				ms := obs.At.Sub(*d.RunStartedAt).Milliseconds()
-				d.DurationMs = &ms
+			// a finish that names another run leaves the tracked one open, so
+			// max_runtime still covers it when runs overlap
+			if obs.RunID == "" || d.RunID == "" || obs.RunID == d.RunID {
+				if d.RunStartedAt != nil && (obs.RunID == "" || obs.RunID == d.RunID) {
+					ms := obs.At.Sub(*d.RunStartedAt).Milliseconds()
+					d.DurationMs = &ms
+				}
+				d.RunStartedAt = nil
+				d.RunID = ""
 			}
-			d.RunStartedAt = nil
-			d.RunID = ""
 			if obs.OK {
 				at := obs.At
 				d.OkStreak++
