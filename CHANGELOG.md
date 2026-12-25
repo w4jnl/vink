@@ -12,6 +12,8 @@ updates this file first. Dates are the tag dates.
   change: it works against a 0.4.0 server.
 - `vink uptime --past` is now `--past-incidents`, which says what it counts; `--past-incidents 0`
   leaves past incidents out. The old name still works and prints a notice.
+- **Security.** Built with Go 1.27.5, which fixes two vulnerabilities in `net/http`, and go-jose
+  4.1.9, which fixes three in the parsing of OpenID Connect keys and tokens.
 
 ## 0.4.0 (2026-12-10)
 
