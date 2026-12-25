@@ -174,6 +174,13 @@
     if (method !== 'GET' && body && typeof body.has === 'function' && !body.has('_csrf')) body.append('_csrf', t);
   });
 
+  // A poll morphs its region into the new markup, so focus, the scroll
+  // position and a half-read row survive. Whether a <details> is open is
+  // the reader's choice, and an open observation row is left alone: it
+  // never changes, and its body was loaded into it.
+  htmx.config.morphIgnore.push('open');
+  htmx.config.morphSkip += ', .vk-obsrow[open]';
+
   // One error Notice for a request that failed, above what was being done:
   // the page keeps what it showed, a form keeps what was typed. vink sends
   // the Notice itself; anything else (a proxy's error page, no answer at

@@ -298,7 +298,7 @@
       Button({ label: 'Save', variant: 'primary', type: 'submit' }) + Button({ label: 'Cancel', href: p.noteCancel || '#' }) + '<span class="vk-field__hint">Shown on status pages that list incidents.</span></form>';
     else if (p.note) note = '<div class="vk-irow__note"><span>' + esc(p.note) + '</span>' + (p.noteHref ? '<a class="vk-link" href="' + esc(p.noteHref) + '">Edit note</a>' : '') + '</div>';
     else if (p.noteHref && !done) note = '<div class="vk-irow__note"><a class="vk-link" href="' + esc(p.noteHref) + '">Add a note</a></div>';
-    return '<div class="vk-irow vk-irow--' + esc(s) + '">' + glyph(done ? 'up' : 'down') +
+    return '<div class="vk-irow vk-irow--' + esc(s) + '"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + '>' + glyph(done ? 'up' : 'down') +
       '<a class="vk-irow__name" href="' + esc(p.href || '#') + '"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></a>' +
       '<span class="vk-irow__data" title="' + esc(p.reason) + '">' + esc(p.reason) + '</span>' +
       '<span class="vk-irow__data" title="' + esc(p.openedAbs || '') + '">' + esc(p.opened) + '</span>' +
@@ -342,7 +342,8 @@
 
   /* one observation or state change in a monitor's list: glyph, clock, what it said, and a right cell (a run's duration, a check's latency).
      A row with more to show (facts, a cut message, a stored body) is a <details> that opens in place like AuditRow; `bodyLoad` is the
-     partial that replaces the placeholder with the body when the panel scrolls into view (hx-trigger="revealed"), `bodyHref` the body as text */
+     partial that replaces the placeholder with the body when the panel scrolls into view (hx-trigger="revealed"), `bodyHref` the body as text;
+     `id` keeps an open row in place when a poll brings newer ones */
   function ObsRow(p) {
     p = p || {}; var right = esc(p.right || '');
     if (p.bodyHref) right += (right ? ' · ' : '') + 'body';
@@ -350,8 +351,8 @@
     var body = (p.message ? '<p class="vk-obsrow__msg">' + esc(p.message) + '</p>' : '') +
       (p.facts && p.facts.length ? '<dl class="vk-kv">' + p.facts.map(function (f) { return '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>' : '') +
       (p.bodyHref ? '<div class="vk-codebox"' + (p.bodyLoad ? ' hx-get="' + esc(p.bodyLoad) + '" hx-trigger="revealed" hx-swap="outerHTML"' : '') + '><pre class="vk-code"><a class="vk-link" href="' + esc(p.bodyHref) + '">Open the body as text</a></pre></div>' : '');
-    if (!body) return '<div class="vk-obs">' + sum + '</div>';
-    return '<details class="vk-obsrow"' + (p.open ? ' open' : '') + '><summary class="vk-obs">' + sum + '</summary><div class="vk-obsrow__body">' + body + '</div></details>';
+    if (!body) return '<div class="vk-obs"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + '>' + sum + '</div>';
+    return '<details class="vk-obsrow"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + (p.open ? ' open' : '') + '><summary class="vk-obs">' + sum + '</summary><div class="vk-obsrow__body">' + body + '</div></details>';
   }
 
   /* a QR code the server renders as SVG (black on white whatever the theme, so phones can read it); `svg` is trusted */

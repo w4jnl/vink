@@ -1,12 +1,19 @@
-{{define "monitors-main"}}<div class="vk-main__head"><h1>Monitors</h1><span class="vk-muted vk-mono" data-down-count="{{.DownCount}}">{{.Total}}</span><span class="vk-main__actions">{{if .Select}}{{button (dict "Label" "Done" "Href" .DonePath)}}{{else}}{{if .CanSelect}}{{button (dict "Label" "Select" "Href" .SelectPath)}}{{end}}{{button (dict "Label" "Create monitor" "Variant" "primary" "Href" .NewPath "Attrs" (attrs "data-create" "1" "hx-get" .NewPath "hx-target" "#drawer" "hx-push-url" "true"))}}{{end}}</span></div>
-<form class="vk-chips" method="get" action="{{.ProjectPath}}" hx-get="{{.ProjectPath}}" hx-target="#monitors" hx-push-url="true">{{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}{{if .Select}}<input type="hidden" name="select" value="1">{{end}}{{range .Chips}}{{chip .}}{{end}}</form>
+{{define "monitors-main"}}<div class="vk-main__head"><h1>Monitors</h1>{{template "monitors-count" .}}<span class="vk-main__actions">{{if .Select}}{{button (dict "Label" "Done" "Href" .DonePath)}}{{else}}{{if .CanSelect}}{{button (dict "Label" "Select" "Href" .SelectPath)}}{{end}}{{button (dict "Label" "Create monitor" "Variant" "primary" "Href" .NewPath "Attrs" (attrs "data-create" "1" "hx-get" .NewPath "hx-target" "#drawer" "hx-push-url" "true"))}}{{end}}</span></div>
+{{template "monitors-chips" .}}
 {{if .Select}}{{with .Note}}{{notice .Tone .Title .Text ""}}{{end}}
 <form class="vk-swap" method="post" action="{{.BulkPath}}"><input type="hidden" name="_csrf" value="{{.CSRF}}">{{bulkbar}}
 {{template "monitors-list" .}}</form>{{else}}{{template "monitors-list" .}}{{end}}{{end}}
 
-{{define "monitors-list"}}<div class="vk-list" id="list"{{if not .Select}} hx-get="{{.ListPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="outerHTML"{{end}}>{{if .Rows}}{{range .Rows}}{{monitorrow .}}{{end}}{{else if .Filtered}}<div class="vk-empty"><h3>No monitors match</h3><p>Clear the filter or search for something else.</p></div>{{else}}{{emptystate .PingBase .PingKey}}{{end}}</div>{{end}}
+{{define "monitors-count"}}<span class="vk-muted vk-mono" id="count" data-down-count="{{.DownCount}}">{{.Total}}</span>{{end}}
 
-{{define "drawer"}}{{if .}}<div id="drawer-body" class="vk-swap" hx-get="{{.Path}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerHTML">
+{{define "monitors-chips"}}<form class="vk-chips" id="chips" method="get" action="{{.ProjectPath}}" hx-get="{{.ProjectPath}}" hx-target="#monitors" hx-push-url="true">{{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}{{if .Select}}<input type="hidden" name="select" value="1">{{end}}{{range .Chips}}{{chip .}}{{end}}</form>{{end}}
+
+{{/* What the list's poll answers: the rows, and what counts them. */}}
+{{define "monitors-poll"}}{{template "monitors-list" .}}<hx-partial hx-target="#count" hx-swap="outerMorph">{{template "monitors-count" .}}</hx-partial><hx-partial hx-target="#chips" hx-swap="outerMorph">{{template "monitors-chips" .}}</hx-partial>{{template "topnav-partial" .}}{{end}}
+
+{{define "monitors-list"}}<div class="vk-list" id="list"{{if not .Select}} hx-get="{{.ListPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="outerMorph"{{end}}>{{if .Rows}}{{range .Rows}}{{monitorrow .}}{{end}}{{else if .Filtered}}<div class="vk-empty"><h3>No monitors match</h3><p>Clear the filter or search for something else.</p></div>{{else}}{{emptystate .PingBase .PingKey}}{{end}}</div>{{end}}
+
+{{define "drawer"}}{{if .}}<div id="drawer-body" class="vk-swap" hx-get="{{.Path}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerMorph">
 <div class="vk-drawer__head"><h1 class="vk-drawer__title">{{.Name}} <span class="vk-row__slug">{{.Slug}}</span></h1>
 <div class="vk-inline vk-inline--flush">{{statebadge .Badge}}{{range .Tags}}{{tag .}}{{end}}</div>
 <div class="vk-drawer__actions">{{if and .Pull (not .Paused)}}{{button (dict "Label" "Check now" "Type" "submit" "Attrs" (attrs "form" "check-form"))}}{{end}}{{if .Paused}}{{button (dict "Label" "Resume" "Type" "submit" "Attrs" (attrs "form" "resume-form"))}}{{else}}{{button (dict "Label" "Pause" "Type" "submit" "Attrs" (attrs "form" "pause-form"))}}{{end}}{{button (dict "Label" "Edit" "Href" (print .Path "/edit") "Attrs" (attrs "hx-get" (print .Path "/edit") "hx-target" "#drawer" "hx-push-url" "true"))}}{{button (dict "Label" "History" "Href" (print .Path "/history"))}}{{button (dict "Label" "Close" "Href" .ProjectPath "Attrs" (attrs "hx-get" (print .ProjectPath "?partial=drawer-empty") "hx-target" "#drawer" "hx-push-url" .ProjectPath "data-drawer-close" "1"))}}</div></div>

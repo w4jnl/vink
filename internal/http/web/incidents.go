@@ -81,7 +81,7 @@ func (h *Web) incidentsData(c *reqCtx) (incidentsData, error) {
 			continue
 		}
 		row := ui.IncidentRowProps{
-			Name: inc.MonitorName, Slug: inc.MonitorSlug, Href: c.projectPath() + "/m/" + inc.MonitorSlug,
+			ID: "inc-" + inc.ID, Name: inc.MonitorName, Slug: inc.MonitorSlug, Href: c.projectPath() + "/m/" + inc.MonitorSlug,
 			Reason: reasonText(inc, loc), OpenedAbs: view.Abs(inc.OpenedAt, loc),
 		}
 		row.Note = inc.Note
@@ -196,7 +196,7 @@ func (h *Web) incidents(c *reqCtx) error {
 		return err
 	}
 	if c.r.URL.Query().Get("partial") == "main" || c.htmx() {
-		return h.render(c, http.StatusOK, "incidents", "incidents-main", d)
+		return h.render(c, http.StatusOK, "incidents", "incidents-poll", d)
 	}
 	return h.render(c, http.StatusOK, "incidents", "layout", d)
 }
@@ -229,7 +229,7 @@ func (h *Web) ackIncident(c *reqCtx) error {
 		if err != nil {
 			return err
 		}
-		return h.render(c, http.StatusOK, "incidents", "incidents-main", d)
+		return h.render(c, http.StatusOK, "incidents", "incidents-poll", d)
 	}
 	http.Redirect(c.w, c.r, c.projectPath()+"/incidents", http.StatusSeeOther)
 	return nil

@@ -97,6 +97,7 @@ func NewTemplates(static *Static) (*Templates, error) {
 			return ui.Panel(title, note, toHTML(body), toHTML(actions), id)
 		},
 		"topbar": func(v any) (ui.HTML, error) { var p ui.TopBarProps; err := assign(v, &p); return ui.TopBar(p), err },
+		"topnav": func(v any) (ui.HTML, error) { var p ui.TopBarProps; err := assign(v, &p); return ui.TopNav(p), err },
 		"tabs":   ui.Tabs,
 		"incidentrow": func(v any) (ui.HTML, error) {
 			var p ui.IncidentRowProps

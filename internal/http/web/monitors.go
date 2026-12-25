@@ -274,7 +274,7 @@ func (h *Web) row(c *reqCtx, m *domain.Monitor, current bool, points []float64) 
 	path := c.projectPath() + "/m/" + m.Slug
 	row := ui.MonitorRowProps{
 		State: string(m.State), Name: m.Name, Slug: m.Slug, Kind: string(m.Kind), Tags: m.Tags, Href: path, Current: current,
-		Attrs: ui.Attr("hx-get", path) + ui.Attr("hx-target", "#drawer") + ui.Attr("hx-push-url", "true"),
+		Attrs: ui.Attr("id", "row-"+m.Slug) + ui.Attr("hx-get", path) + ui.Attr("hx-target", "#drawer") + ui.Attr("hx-push-url", "true"),
 	}
 	if m.Pull != nil {
 		row.Points = points
@@ -340,7 +340,7 @@ func (h *Web) monitors(c *reqCtx) error {
 	}
 	switch c.r.URL.Query().Get("partial") {
 	case "list":
-		return h.render(c, http.StatusOK, "monitors", "monitors-list", d)
+		return h.render(c, http.StatusOK, "monitors", "monitors-poll", d)
 	case "main":
 		return h.render(c, http.StatusOK, "monitors", "monitors-main", d)
 	case "drawer-empty":
@@ -592,7 +592,7 @@ func (h *Web) summaryLine(c *reqCtx, m *domain.Monitor, loc *time.Location) stri
 }
 
 func obsRowFor(o *domain.Observation, loc *time.Location, match string) obsRow {
-	row := obsRow{Clock: view.Clock(o.At, loc), Abs: view.Abs(o.At, loc)}
+	row := obsRow{ID: "obs-" + o.ID, Clock: view.Clock(o.At, loc), Abs: view.Abs(o.At, loc)}
 	// the absolute time leads the facts: a touch screen cannot hover the clock
 	row.Facts = append([][2]string{{"at", row.Abs}}, obsFacts(o)...)
 	if msg, ok := o.Detail["msg"].(string); ok && len(msg) > 80 {

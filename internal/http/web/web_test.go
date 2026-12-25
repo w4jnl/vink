@@ -497,7 +497,7 @@ func TestDrawerAndActions(t *testing.T) {
 	}
 	full.has(t, `<title>Nightly · vink</title>`, `class="vk-page" id="page"`, `<aside class="vk-drawer" id="drawer">`, `aria-current="true"`, `vk-drawer__title">Nightly`, e.project.PingKey+"/<b>nightly</b>", "every 1h · grace 5m · due in", "Last 24 hours", `vk-obs`, "4m0s", "new → up · first ok",
 		`data-drawer-close`, `>Edit<`, `>Pause<`, "As YAML", "slug", `vk-codebox`,
-		`<details class="vk-obsrow"><summary class="vk-obs">`, `<span title="curl/8.4.0">ok · from 192.168.30.5</span><span>4m0s · body</span></summary><div class="vk-obsrow__body"><dl class="vk-kv"><dt>at</dt><dd>2026-09-27 14:04 CEST</dd><dt>from</dt><dd>192.168.30.5</dd><dt>agent</dt><dd>curl/8.4.0</dd><dt>run</dt><dd>r1</dd><dt>took</dt><dd>4m0s</dd></dl>`,
+		`<details class="vk-obsrow" id="obs-`, `<span title="curl/8.4.0">ok · from 192.168.30.5</span><span>4m0s · body</span></summary><div class="vk-obsrow__body"><dl class="vk-kv"><dt>at</dt><dd>2026-09-27 14:04 CEST</dd><dt>from</dt><dd>192.168.30.5</dd><dt>agent</dt><dd>curl/8.4.0</dd><dt>run</dt><dd>r1</dd><dt>took</dt><dd>4m0s</dd></dl>`,
 		`?partial=1" hx-trigger="revealed" hx-swap="outerHTML"><pre class="vk-code"><a class="vk-link" href="/o/homelab/p/prod/m/nightly/obs/`, `<span>start</span><span></span>`)
 	// the stored body is a link to plain text, never rendered, and scoped to the project
 	bodyPath := regexp.MustCompile(`href="(/o/homelab/p/prod/m/nightly/obs/[A-Z0-9]+/body)"`).FindStringSubmatch(full.body)
@@ -3010,5 +3010,30 @@ func TestUnknownAddresses(t *testing.T) {
 	}
 	if p := e.do("POST", "/vink/nope", nil, false, true); p.code != 404 || strings.Contains(p.body, "<html") {
 		t.Errorf("post: %d %s", p.code, p.body)
+	}
+}
+
+// TestPollsBringTheirCounts: the polls that refresh a list also bring what
+// counts it, and every row has an id for the morph to follow.
+func TestPollsBringTheirCounts(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job", "prod")
+	ctx := context.Background()
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	badge := `<hx-partial hx-target=".vk-top__nav" hx-swap="outerMorph"><nav class="vk-top__nav"`
+	p := e.get(projPath+"?partial=list&tag=prod", true)
+	p.has(t, `id="row-job"`, `hx-swap="outerMorph"`,
+		`<hx-partial hx-target="#count" hx-swap="outerMorph"><span class="vk-muted vk-mono" id="count" data-down-count="1">1</span></hx-partial>`,
+		`<hx-partial hx-target="#chips" hx-swap="outerMorph"><form class="vk-chips" id="chips"`,
+		badge, `<span class="vk-top__count" title="1 open">`)
+	if !strings.HasPrefix(p.body, `<div class="vk-list" id="list"`) {
+		t.Errorf("the list comes first, with nothing before it: %.80q", p.body)
+	}
+	incs, _ := e.svc.ListIncidents(ctx, e.scope, true, 0, time.Time{})
+	e.get(projPath+"/incidents?partial=main", true).has(t, `id="inc-`+incs[0].ID+`"`, badge, `title="1 open"`)
+	// a page that is loaded whole has one nav and no partials
+	if p := e.get(projPath, false); strings.Contains(p.body, "<hx-partial") || strings.Count(p.body, `class="vk-top__nav"`) != 1 {
+		t.Error("partials belong to the polls only")
 	}
 }
