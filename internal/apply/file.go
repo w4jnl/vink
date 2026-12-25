@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -378,30 +376,6 @@ type Diff struct {
 func (d *Diff) Changes() int {
 	return len(d.Created) + len(d.Updated) + len(d.Recreated) + len(d.Deleted)
 }
-
-var varRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-
-// Expand replaces ${VAR} from lookup. An unset variable is an error, so
-// a missing token never lands in the server as an empty string.
-func Expand(data []byte, lookup func(string) (string, bool)) ([]byte, error) {
-	var missing []string
-	out := varRe.ReplaceAllFunc(data, func(m []byte) []byte {
-		name := string(varRe.FindSubmatch(m)[1])
-		v, ok := lookup(name)
-		if !ok {
-			missing = append(missing, name)
-			return m
-		}
-		return []byte(v)
-	})
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("environment variable%s not set: %s", plural(len(missing)), strings.Join(missing, ", "))
-	}
-	return out, nil
-}
-
-// ExpandEnv expands from the process environment.
-func ExpandEnv(data []byte) ([]byte, error) { return Expand(data, os.LookupEnv) }
 
 func plural(n int) string {
 	if n == 1 {

@@ -320,7 +320,7 @@ routes:
   - {projects: [prod], match_tags: [db], channels: [oncall], repeat_every: 1h}
 ```
 
-`${VAR}` in the file is expanded by the CLI from its environment, never by the server. Apply is idempotent and transactional: it computes a diff by slug/name, applies it in one transaction, and returns `{created, updated, deleted, unchanged}` lists. Monitor state is never touched by apply; a monitor whose `kind` changes is recreated (state reset) and the diff says so.
+`${VAR}` in the file is expanded by the CLI from its environment, never by the server. It stands for one value, or a part of one: the file is parsed first, so a value may hold any character and stays text (a token `12345678` is no number); only a field that is not text, such as a port or `public`, reads an unquoted `${VAR}` as a number or a boolean. A variable cannot bring in a list or a block of YAML. `$${VAR}` is a literal `${VAR}`, and an unset variable is an error. Apply is idempotent and transactional: it computes a diff by slug/name, applies it in one transaction, and returns `{created, updated, deleted, unchanged}` lists. Monitor state is never touched by apply; a monitor whose `kind` changes is recreated (state reset) and the diff says so.
 
 **Errors** are RFC 7807: `{"type":"https://github.com/w4jnl/vink/blob/main/docs/errors.md#validation","title":"Validation failed","status":422,"errors":[{"field":"grace","msg":"must be at least 60s"}]}`. Codes: 400 malformed, 401 missing/invalid credential (an expired admin key says when it expired), 403 role, read-only key, a key on a route it does not reach, or an admin key from outside `auth.admin_keys.allowed_cidrs`, 404 (never 403 for a resource in another project: both are 404), 409 slug conflict, 422 validation, 429 rate limit.
 

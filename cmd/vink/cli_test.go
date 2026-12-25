@@ -640,6 +640,18 @@ func TestApplyAndExport(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "0 created, 0 updated, 0 recreated, 0 deleted, 3 unchanged") {
 		t.Fatalf("second apply: %d %s", code, out)
 	}
+	// a token of digits, or with YAML in it, arrives as it is
+	token := filepath.Join(dir, "token.yaml")
+	_ = os.WriteFile(token, []byte("version: 1\nchannels:\n  - {name: phone, kind: ntfy, url: https://ntfy.example.com, topic: vink, token: ${NTFY_TOKEN}}\n"), 0o600)
+	for _, value := range []string{"12345678", "a: b #c"} {
+		t.Setenv("NTFY_TOKEN", value)
+		if _, errs, code := e.run("", "apply", "-f", token); code != 0 {
+			t.Fatalf("token %q: %d %s", value, code, errs)
+		}
+		if out, _, _ := e.run("", "export", "--secrets"); !strings.Contains(out, "token: '"+value+"'") && !strings.Contains(out, `token: "`+value+`"`) {
+			t.Errorf("token %q exported as:\n%s", value, out)
+		}
+	}
 	bad := filepath.Join(dir, "bad.yaml")
 	_ = os.WriteFile(bad, []byte("version: 1\nmonitors:\n  - {slug: x, grace_period: 5m}\n"), 0o600)
 	if _, errs, code := e.run("", "apply", "-f", bad); code != 1 || !strings.Contains(errs, "grace_period") {
