@@ -59,7 +59,9 @@ func newImportSourceCmd(g *globals, name, short string, convert func([]byte) (*i
 				if err := cli.WritePrivate(out, yaml); err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d monitors, %d channels\n", out, len(res.File.Monitors), len(res.File.Channels))
+				if !f.quiet {
+					fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d monitors, %d channels\n", out, len(res.File.Monitors), len(res.File.Channels))
+				}
 				return nil
 			}
 			parsed, err := apply.Parse(yaml, true)

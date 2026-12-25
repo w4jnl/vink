@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -51,9 +52,8 @@ func (r reach) base() string {
 // wide reports whether the key reads more than one project.
 func (r reach) wide() bool { return r.Kind != reachProject }
 
-// resolve asks the server what the key is and checks the flags against
-// it. The query carries the flags a wide read takes.
-func (w *wideFlags) resolve(cmd *cobra.Command, c *cli.Client) (reach, url.Values, error) {
+// askReach asks the server what the key reads.
+func askReach(ctx context.Context, c *cli.Client) (reach, error) {
 	var me struct {
 		Key *struct {
 			Kind string `json:"kind"`
@@ -66,8 +66,8 @@ func (w *wideFlags) resolve(cmd *cobra.Command, c *cli.Client) (reach, url.Value
 			Name string `json:"name"`
 		} `json:"project"`
 	}
-	if err := c.Do(cmd.Context(), "GET", "/me", nil, &me); err != nil {
-		return reach{}, nil, err
+	if err := c.Do(ctx, "GET", "/me", nil, &me); err != nil {
+		return reach{}, err
 	}
 	r := reach{Kind: reachProject}
 	if me.Key != nil && me.Key.Kind != "" {
@@ -78,6 +78,16 @@ func (w *wideFlags) resolve(cmd *cobra.Command, c *cli.Client) (reach, url.Value
 	}
 	if me.Project != nil {
 		r.Project, r.Name = me.Project.Slug, me.Project.Name
+	}
+	return r, nil
+}
+
+// resolve asks the server what the key is and checks the flags against
+// it. The query carries the flags a wide read takes.
+func (w *wideFlags) resolve(cmd *cobra.Command, c *cli.Client) (reach, url.Values, error) {
+	r, err := askReach(cmd.Context(), c)
+	if err != nil {
+		return reach{}, nil, err
 	}
 	q := url.Values{}
 	switch r.Kind {
@@ -166,6 +176,9 @@ func newProjectsCmd(g *globals) *cobra.Command {
 			}
 			if f.asJSON {
 				p.JSON(raw)
+				return nil
+			}
+			if f.quiet {
 				return nil
 			}
 			if len(items) == 0 {

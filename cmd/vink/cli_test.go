@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/w4jnl/vink/internal/auth"
 	"github.com/w4jnl/vink/internal/checks"
+	"github.com/w4jnl/vink/internal/cli"
 	"github.com/w4jnl/vink/internal/config"
 	"github.com/w4jnl/vink/internal/db/dbtest"
 	"github.com/w4jnl/vink/internal/domain"
@@ -124,8 +126,108 @@ func TestCLIContexts(t *testing.T) {
 		t.Fatal("ctx rm")
 	}
 	out, _, _ = e.run("", "ctx", "ls", "--json")
-	if !strings.Contains(out, `"Name":"test"`) || strings.Contains(out, "other") {
+	if !strings.Contains(out, `"name":"test"`) || strings.Contains(out, "other") {
 		t.Errorf("ctx ls --json: %s", out)
+	}
+}
+
+// TestCtxAddKeyStdin: the key can come from stdin, and only one way.
+func TestCtxAddKeyStdin(t *testing.T) {
+	e := newCLIEnv(t)
+	add := []string{"ctx", "add", "piped", "--server", e.srv.URL}
+	if out, errs, code := e.run(e.rwKey+"\n", append(add, "--key-stdin")...); code != 0 || !strings.Contains(out, "project key for homelab/prod") {
+		t.Fatalf("--key-stdin: %d %q %s", code, out, errs)
+	}
+	if cfg, err := cli.LoadConfig(cli.ConfigPath()); err != nil || cfg.Contexts["piped"].Key != e.rwKey {
+		t.Fatalf("saved: %+v %v", cfg, err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"empty stdin", []string{"--key-stdin"}, "empty key on stdin"},
+		{"both", []string{"--key-stdin", "--key", "vk_x"}, "none of the others can be"},
+		{"neither", nil, "at least one of the flags in the group [key key-stdin] is required"},
+	} {
+		if _, errs, code := e.run("", append(add, tc.args...)...); code != 1 || !strings.Contains(errs, tc.want) {
+			t.Errorf("%s: %d %q", tc.name, code, errs)
+		}
+	}
+}
+
+// TestQuietReadCommands: --quiet silences the tables of every read
+// command, and leaves --json alone.
+func TestQuietReadCommands(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("job")
+	if _, errs, code := e.run("", "ping", "job"); code != 0 {
+		t.Fatal(errs)
+	}
+	for _, args := range [][]string{{"ls"}, {"get", "job"}, {"logs", "job"}, {"projects"}, {"pages"}, {"status"}, {"uptime"}} {
+		if out, errs, code := e.run("", append(args, "--quiet")...); code != 0 || out != "" {
+			t.Errorf("%v --quiet: %d %q %s", args, code, out, errs)
+		}
+		if out, errs, code := e.run("", append(args, "--quiet", "--json")...); code != 0 || !json.Valid([]byte(out)) {
+			t.Errorf("%v --quiet --json: %d %q %s", args, code, out, errs)
+		}
+	}
+}
+
+// TestLogsFollowJSON: one observation per line, oldest first.
+func TestLogsFollowJSON(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("job")
+	for _, msg := range []string{"one", "two"} {
+		if _, errs, code := e.run("", "ping", "job", "--msg", msg); code != 0 {
+			t.Fatal(errs)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	var out, errb bytes.Buffer
+	if code := run(ctx, []string{"logs", "job", "--follow", "--json"}, strings.NewReader(""), &out, &errb); code != 0 {
+		t.Fatalf("%d %s", code, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"msg":"one"`) || !strings.Contains(lines[1], `"msg":"two"`) {
+		t.Fatalf("lines: %q", lines)
+	}
+	for _, l := range lines {
+		if !json.Valid([]byte(l)) || !strings.Contains(l, `"remote_addr"`) {
+			t.Errorf("not the API's observation: %s", l)
+		}
+	}
+}
+
+// TestFollowLogsSurvivesAnOutage: failed polls are noted once and tried
+// again from the last observation seen; a user error ends it.
+func TestFollowLogsSurvivesAnOutage(t *testing.T) {
+	at := time.Date(2026, 12, 25, 3, 0, 0, 0, time.UTC)
+	obs := func(d time.Duration) []loggedObservation {
+		return []loggedObservation{{observation: observation{At: at.Add(d)}}}
+	}
+	gone := cli.UserError("Not found")
+	var since []time.Time
+	var shown, notes int
+	err := followLogs(context.Background(), time.Millisecond, at, func(from time.Time) ([]loggedObservation, error) {
+		since = append(since, from)
+		switch len(since) {
+		case 1:
+			return obs(time.Second), nil
+		case 2, 3, 5:
+			return nil, cli.ServerError(errors.New("refused"))
+		case 4:
+			return obs(time.Minute), nil
+		}
+		return nil, gone
+	}, func([]loggedObservation) { shown++ }, func(string) { notes++ })
+	if !errors.Is(err, gone) || shown != 2 || notes != 2 {
+		t.Fatalf("err %v, shown %d, notes %d", err, shown, notes)
+	}
+	if !since[3].Equal(at.Add(time.Second)) || !since[5].Equal(at.Add(time.Minute)) {
+		t.Errorf("polled from %v", since)
 	}
 }
 

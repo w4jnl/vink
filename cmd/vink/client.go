@@ -27,7 +27,7 @@ func (f *clientFlags) add(cmd *cobra.Command, readCommand bool) {
 	if readCommand {
 		cmd.Flags().BoolVar(&f.asJSON, "json", false, "print the API payload unchanged")
 	}
-	cmd.Flags().BoolVar(&f.quiet, "quiet", false, "print nothing on success")
+	cmd.Flags().BoolVar(&f.quiet, "quiet", false, "print nothing on success (--json still prints)")
 }
 
 // connect resolves the context and builds a client and a printer.

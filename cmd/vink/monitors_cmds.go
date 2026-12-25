@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,6 +48,9 @@ func newLsCmd(g *globals) *cobra.Command {
 			}
 			if f.asJSON {
 				p.JSON(raw)
+				return nil
+			}
+			if f.quiet {
 				return nil
 			}
 			now := time.Now()
@@ -115,6 +121,9 @@ func newGetCmd(g *globals) *cobra.Command {
 				p.JSON(raw)
 				return nil
 			}
+			if f.quiet {
+				return nil
+			}
 			now := time.Now()
 			since := timefmt.Span(now.Sub(m.StateSince))
 			pairs := [][2]string{
@@ -177,6 +186,53 @@ func (o observation) text() string {
 	return s
 }
 
+// loggedObservation keeps the API's JSON beside what the table shows.
+type loggedObservation struct {
+	observation
+	raw json.RawMessage
+}
+
+func (o *loggedObservation) UnmarshalJSON(b []byte) error {
+	o.raw = append(json.RawMessage(nil), b...)
+	return json.Unmarshal(b, &o.observation)
+}
+
+// followLogs polls every interval until ctx ends and hands show what is
+// new, newest first. A poll the server could not answer is noted once and
+// the next ones try again, from where the last good one ended; a user
+// error, such as a monitor that is gone, ends it.
+func followLogs(ctx context.Context, interval time.Duration, last time.Time, poll func(since time.Time) ([]loggedObservation, error), show func([]loggedObservation), note func(string)) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	failing := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		fresh, err := poll(last)
+		var ee *cli.ExitError
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.As(err, &ee) && ee.Code == cli.ExitServer:
+			if !failing {
+				note(fmt.Sprintf("could not refresh at %s, trying again: %v", time.Now().Format("15:04:05"), err))
+			}
+			failing = true
+			continue
+		case err != nil:
+			return err
+		}
+		failing = false
+		if len(fresh) > 0 {
+			show(fresh)
+			last = fresh[0].At
+		}
+	}
+}
+
 func newLogsCmd(g *globals) *cobra.Command {
 	f := &clientFlags{g: g}
 	var n int
@@ -184,6 +240,7 @@ func newLogsCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs <slug>",
 		Short: "Show observations, newest first; --follow polls every 5s",
+		Long:  "Shows a monitor's observations, newest first.\n\n--follow keeps polling every 5 seconds until interrupted and adds what is new below; when the server is away it says so and tries again. With --json it prints one observation per line, oldest first.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, _, _, p, err := f.connect(cmd)
@@ -191,7 +248,7 @@ func newLogsCmd(g *globals) *cobra.Command {
 				return err
 			}
 			base := "/monitors/" + url.PathEscape(args[0]) + "/observations"
-			var page pageOf[observation]
+			var page pageOf[loggedObservation]
 			raw, err := c.DoRaw(cmd.Context(), "GET", base+"?limit="+strconv.Itoa(n), nil, &page)
 			if err != nil {
 				return err
@@ -200,7 +257,16 @@ func newLogsCmd(g *globals) *cobra.Command {
 				p.JSON(raw)
 				return nil
 			}
-			print := func(items []observation, newestFirst bool) {
+			if f.quiet {
+				return nil
+			}
+			print := func(items []loggedObservation, newestFirst bool) {
+				if f.asJSON {
+					for i := len(items) - 1; i >= 0; i-- {
+						p.JSON(items[i].raw)
+					}
+					return
+				}
 				rows := make([][]string, 0, len(items))
 				for _, o := range items {
 					state := "down"
@@ -233,27 +299,14 @@ func newLogsCmd(g *globals) *cobra.Command {
 			if len(page.Items) > 0 {
 				last = page.Items[0].At
 			}
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-cmd.Context().Done():
-					return nil
-				case <-ticker.C:
+			return followLogs(cmd.Context(), 5*time.Second, last, func(since time.Time) ([]loggedObservation, error) {
+				path := base + "?limit=200"
+				if !since.IsZero() {
+					path += "&since=" + url.QueryEscape(since.Add(time.Millisecond).Format(time.RFC3339Nano))
 				}
-				var fresh pageOf[observation]
-				path := base + "?limit=50"
-				if !last.IsZero() {
-					path += "&since=" + url.QueryEscape(last.Add(time.Millisecond).Format(time.RFC3339Nano))
-				}
-				if err := c.Do(cmd.Context(), "GET", path, nil, &fresh); err != nil {
-					return err
-				}
-				if len(fresh.Items) > 0 {
-					print(fresh.Items, false)
-					last = fresh.Items[0].At
-				}
-			}
+				items, _, err := listAll[loggedObservation](cmd.Context(), c, path)
+				return items, err
+			}, func(items []loggedObservation) { print(items, false) }, func(note string) { fmt.Fprintln(cmd.ErrOrStderr(), "vink:", note) })
 		},
 	}
 	f.add(cmd, true)

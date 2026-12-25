@@ -247,16 +247,24 @@ func (f *serverFlags) withService(cmd *cobra.Command, fn func(*service.Service, 
 	return nil
 }
 
+// readLine reads one line from stdin, for a secret, without its line end.
+func readLine(cmd *cobra.Command) (string, error) {
+	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
 // readPassword reads one line from stdin when --password-stdin is set.
 func readPassword(cmd *cobra.Command, fromStdin bool) (string, error) {
 	if !fromStdin {
 		return "", errors.New("pass --password-stdin and pipe the password on stdin")
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	pw, err := readLine(cmd)
+	if err != nil {
 		return "", err
 	}
-	pw := strings.TrimRight(line, "\r\n")
 	if pw == "" {
 		return "", errors.New("empty password on stdin")
 	}

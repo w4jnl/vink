@@ -132,7 +132,7 @@ func TestCtxKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, _ = e.run("", "ctx", "ls", "--json")
-	for _, want := range []string{`"Name":"away","Server":"` + e.srv.URL + `","Current":false,"Kind":"project","Scope":"homelab/prod"`, `"Name":"gitops","Server":"` + e.srv.URL + `","Current":false,"Kind":"org","Scope":"homelab"`, `"Kind":"admin","Scope":"instance","ExpiresAt":"`} {
+	for _, want := range []string{`"name":"away","server":"` + e.srv.URL + `","current":false,"kind":"project","scope":"homelab/prod"`, `"name":"gitops","server":"` + e.srv.URL + `","current":false,"kind":"org","scope":"homelab"`, `"kind":"admin","scope":"instance","expires_at":"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ctx ls --json lacks %s:\n%s", want, out)
 		}

@@ -313,7 +313,7 @@ admin › API keys or with `vink admin key create`).
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
 | `vink admin backup --out <file>` | a consistent copy of the database with VACUUM INTO |
 | `vink migrate up\|down\|status\|new\|dump` | migrations; `dump` writes `db/schema.sql` |
-| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope. `VINK_SERVER` with `VINK_KEY` replaces the current context, and `--context` wins over both |
+| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key, `--key` or `--key-stdin`; `ls` shows each key's kind and scope. `VINK_SERVER` with `VINK_KEY` replaces the current context, and `--context` wins over both |
 | `vink ls [--tag] [--state]` · `get <slug>` · `logs <slug> [-n] [--follow]` | monitors, one monitor with its last ten events, observations |
 | `vink projects` | each project the key reads, with its monitors by state and its open incidents |
 | `vink uptime [status page] [--days 7\|30\|90] [--tag] [--watch]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `--watch` keeps it on screen and refreshes it; `pages` lists the slugs |
@@ -331,7 +331,7 @@ project key reads its project, an org key every project of its org, and an insta
 every org. `--project` and `--org` narrow a wider read. The other commands act on one project
 and take a project key.
 
-`--json` is on every read command; `-d` turns on debug logging with colour.
+`--json` is on every read command, and `--quiet` leaves out everything else but errors; `-d` turns on debug logging with colour.
 
 ## API
 
