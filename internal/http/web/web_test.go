@@ -2735,8 +2735,8 @@ var (
 // postedAs reads the monitor form the way a browser submits it: checked
 // boxes only, no line breaks in inputs, CRLF from textareas.
 func postedAs(p page) url.Values {
-	form := p.body[strings.Index(p.body, `id="monitor-form"`):]
-	form = form[:strings.Index(form, "</form>")]
+	_, form, _ := strings.Cut(p.body, `id="monitor-form"`)
+	form, _, _ = strings.Cut(form, "</form>")
 	out := url.Values{}
 	for _, in := range inputRe.FindAllStringSubmatch(form, -1) {
 		at := map[string]string{}
