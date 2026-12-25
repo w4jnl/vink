@@ -307,3 +307,24 @@ func TestPrinter(t *testing.T) {
 		t.Error("unknown state")
 	}
 }
+
+// A contexts file that others could read is private after the next save.
+func TestSaveMakesTheContextsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, nil, 0o644); err != nil { //nolint:gosec // G306: the open mode is the point
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Add("home", Context{Server: "https://vink.example", Key: "vk_x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, %v", info.Mode(), err)
+	}
+}

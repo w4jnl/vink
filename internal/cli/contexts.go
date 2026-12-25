@@ -158,7 +158,7 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.path, out, 0o600)
+	return WritePrivate(c.path, out) // it holds API keys
 }
 
 // Names lists contexts alphabetically.
