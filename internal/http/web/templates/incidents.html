@@ -1,10 +1,12 @@
-{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main" id="incidents"{{if not .Noting}} hx-get="{{.MainPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-swap="innerMorph"{{end}}>{{template "incidents-main" .}}</main></div>{{end}}
+{{define "content"}}<div class="vk-page vk-page--full"><main class="vk-main" id="incidents">{{template "incidents-main" .}}</main></div>{{end}}
 
 {{define "incidents-poll"}}{{template "incidents-main" .}}{{template "topnav-partial" .}}{{end}}
 
+{{/* The poll sits inside what it refreshes, so it always asks with the
+filters on screen. */}}
 {{define "incidents-main"}}<div class="vk-main__head"><h1>Incidents</h1><span class="vk-muted vk-mono" data-down-count="{{.DownCount}}">{{.OpenCount}} open</span></div>
 <form class="vk-filterbar" method="get" action="{{.IncidentsPath}}" hx-get="{{.MainPath}}" hx-target="#incidents" hx-trigger="submit, change" hx-push-url="{{.IncidentsPath}}"><div class="vk-chips">{{range .Chips}}{{chip .}}{{end}}</div>{{segmented (dict "Name" "period" "Label" "Resolved in the last" "Options" (opts "7d" "7 d" "30d" "30 d" "90d" "90 d") "Value" (list .Period) "Mono" true)}}{{if .FilterTag}}<input type="hidden" name="tag" value="{{.FilterTag}}">{{end}}</form>
 <h2 class="vk-listhead">Open <span>{{.OpenCount}}</span></h2>
 <div class="vk-irows">{{range .Open}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>Nothing open</h3><p>An incident opens when a monitor goes down and closes when it comes back up.</p></div>{{end}}</div>
 <h2 class="vk-listhead">Resolved <span>{{.ResolvedCount}} in the last {{.PeriodLabel}}</span></h2>
-<div class="vk-irows">{{range .Resolved}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>No resolved incidents</h3><p>Nothing was resolved in this period.</p></div>{{end}}</div>{{end}}
+<div class="vk-irows">{{range .Resolved}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>No resolved incidents</h3><p>Nothing was resolved in this period.</p></div>{{end}}</div>{{if not .Noting}}<span class="vk-sr" hx-get="{{.MainPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-target="#incidents" hx-swap="innerMorph"></span>{{end}}{{end}}

@@ -3091,3 +3091,44 @@ func TestEditFormSwitchKeepsWhatWasTyped(t *testing.T) {
 		t.Errorf("across tenants: %d", r.code)
 	}
 }
+
+// TestIncidentFiltersSurviveThePoll: the poll and Ack ask with the filters
+// on screen, also after a filter was changed without a page load.
+func TestIncidentFiltersSurviveThePoll(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job", "prod")
+	ctx := context.Background()
+	tgt, _ := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	_, _, _ = e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail})
+	pollRe := regexp.MustCompile(`<span class="vk-sr" hx-get="([^"]*)" hx-trigger="every 15s[^>]*hx-target="#incidents"`)
+	ackRe := regexp.MustCompile(`hx-post="([^"]*/ack[^"]*)"`)
+	at := func(p page, re *regexp.Regexp) string {
+		t.Helper()
+		m := re.FindStringSubmatch(p.body)
+		if m == nil {
+			t.Fatalf("no %s in %s", re, p.body)
+		}
+		return html.UnescapeString(m[1])
+	}
+	filtered := []string{`name="period" value="90d" checked`, `aria-pressed="true" name="tag"`}
+	// the filter form's answer brings its own poll, whose answer keeps the filter
+	p := e.get(projPath+"/incidents?partial=main&period=90d&tag=prod", true)
+	p.has(t, filtered...)
+	polled := e.get(at(p, pollRe), true)
+	polled.has(t, filtered...)
+	if at(polled, pollRe) != at(p, pollRe) {
+		t.Error("the poll's address drifts")
+	}
+	if full := e.get(projPath+"/incidents?period=90d", false); strings.Count(full.body, "every 15s") != 1 {
+		t.Error("the page polls once")
+	}
+	ack := at(p, ackRe)
+	acked := e.post(ack, nil, true)
+	acked.has(t, filtered...)
+	if at(acked, pollRe) != at(p, pollRe) {
+		t.Error("the poll after Ack lost the filters")
+	}
+	if r := e.post(ack, nil, false); r.code != 303 || r.hdr.Get("Location") != projPath+"/incidents?period=90d&tag=prod" {
+		t.Errorf("plain ack: %d %s", r.code, r.hdr.Get("Location"))
+	}
+}
