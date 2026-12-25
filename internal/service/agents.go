@@ -210,15 +210,6 @@ func (s *Service) TouchAgent(ctx context.Context, id, addr, version string) erro
 	return s.db.Write().TouchAgent(ctx, db.TouchAgentParams{LastSeenAt: ptri(domain.Millis(now)), LastAddr: ptrs(addr), Version: ptrs(version), ID: id})
 }
 
-// AgentByID loads an agent for the gateway, with its org.
-func (s *Service) AgentByID(ctx context.Context, orgID, id string) (*domain.Agent, error) {
-	row, err := s.db.Read().GetAgent(ctx, db.GetAgentParams{OrgID: orgID, ID: id})
-	if err != nil {
-		return nil, notFoundIfNoRows(err, "agent")
-	}
-	return agentFromRow(row), nil
-}
-
 // agentCache remembers verified tokens for five minutes, like API keys.
 type agentCache struct {
 	keyCache

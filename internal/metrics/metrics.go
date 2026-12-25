@@ -52,8 +52,8 @@ type Metrics struct {
 func New(version string) *Metrics {
 	m := &Metrics{
 		reg:          prometheus.NewRegistry(),
-		Pings:        prometheus.NewCounterVec(prometheus.CounterOpts{Name: "vink_pings_total", Help: "Pings received, by project and result (ok, fail, start, log, rejected)."}, []string{"project", "result"}),
-		Checks:       prometheus.NewCounterVec(prometheus.CounterOpts{Name: "vink_checks_total", Help: "Pull check attempts, by project, kind and outcome."}, []string{"project", "kind", "ok"}),
+		Pings:        prometheus.NewCounterVec(prometheus.CounterOpts{Name: "vink_pings_total", Help: "Pings received, by org, project and result (ok, fail, start, log, rejected)."}, []string{"org", "project", "result"}),
+		Checks:       prometheus.NewCounterVec(prometheus.CounterOpts{Name: "vink_checks_total", Help: "Pull check attempts, by org, project, kind and outcome."}, []string{"org", "project", "kind", "ok"}),
 		CheckLatency: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "vink_check_latency_seconds", Help: "Latency of pull check attempts.", Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}}, []string{"kind"}),
 		Deliveries:   prometheus.NewCounterVec(prometheus.CounterOpts{Name: "vink_deliveries_total", Help: "Notification deliveries attempted, by channel kind and result (ok, error)."}, []string{"kind", "result"}),
 		SchedulerLag: prometheus.NewGauge(prometheus.GaugeOpts{Name: "vink_scheduler_lag_seconds", Help: "How far behind the heartbeat scheduler ran on its last pass."}),

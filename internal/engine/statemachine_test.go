@@ -282,3 +282,30 @@ func TestApplyWithoutSpec(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestFinishOfAnotherRunKeepsTheTrackedOne(t *testing.T) {
+	m := hb("24h", "1h")
+	m.Heartbeat.MaxRuntime = domain.MustDuration("1h")
+	step := func(sig domain.Signal, ok bool, rid string, at time.Time) Decision {
+		t.Helper()
+		o := ping(sig, ok, at)
+		o.RunID = rid
+		d, err := Apply(m, o, at, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		applyTo(t, m, d)
+		return d
+	}
+	step(domain.SignalStart, false, "A", t0)
+	step(domain.SignalStart, false, "B", t0.Add(time.Minute))
+	if d := step(domain.SignalOK, true, "A", t0.Add(2*time.Minute)); d.RunID != "B" || d.DurationMs != nil {
+		t.Fatalf("A's finish: run %q, duration %v; B must stay tracked", d.RunID, d.DurationMs)
+	}
+	if d, _ := Apply(m, nil, t0.Add(62*time.Minute), time.UTC); d.Synthetic == nil {
+		t.Fatal("max_runtime must still cover B")
+	}
+	if d := step(domain.SignalOK, true, "B", t0.Add(5*time.Minute)); d.RunStartedAt != nil || d.DurationMs == nil || *d.DurationMs != 240000 {
+		t.Fatalf("B's finish: %+v", d)
+	}
+}

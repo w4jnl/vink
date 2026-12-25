@@ -30,9 +30,12 @@ type Scheduler struct {
 	Batch int
 	// LagWarn is the lateness above which a tick is logged as behind.
 	LagWarn time.Duration
+	// Backoff is how long a monitor whose tick failed is left alone.
+	Backoff time.Duration
 	// OnLag, when set, receives how far behind each pass ran (zero when on time).
 	OnLag    func(time.Duration)
 	lastTick atomic.Int64
+	retryAt  map[string]time.Time // only the loop touches it
 }
 
 // NewScheduler wires a scheduler. now is injectable for tests.
@@ -40,7 +43,7 @@ func NewScheduler(ticker Ticker, bus *Bus, log *slog.Logger, now func() time.Tim
 	if now == nil {
 		now = time.Now
 	}
-	return &Scheduler{ticker: ticker, bus: bus, log: log, now: now, MaxSleep: 30 * time.Second, Batch: 100, LagWarn: 5 * time.Second}
+	return &Scheduler{ticker: ticker, bus: bus, log: log, now: now, MaxSleep: 30 * time.Second, Batch: 100, LagWarn: 5 * time.Second, Backoff: 30 * time.Second, retryAt: map[string]time.Time{}}
 }
 
 // LastTick is when the loop last ran; readiness checks compare it to now.
@@ -58,25 +61,32 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 	s.lastTick.Store(now.UnixMilli())
 	total := 0
 	seen := map[string]bool{}
+	for id, at := range s.retryAt {
+		if !now.Before(at) {
+			delete(s.retryAt, id)
+		}
+	}
+	limit := s.Batch + len(s.retryAt) // those backing off never crowd out the others
 	for range 10 {
-		ids, err := s.ticker.ListDue(ctx, now, s.Batch)
+		ids, err := s.ticker.ListDue(ctx, now, limit)
 		if err != nil {
 			return total, err
 		}
 		progressed := false
 		for _, id := range ids {
-			if seen[id] {
+			if _, wait := s.retryAt[id]; wait || seen[id] {
 				continue
 			}
 			seen[id] = true
 			progressed = true
 			if err := s.ticker.Tick(ctx, id, now); err != nil {
 				s.log.Error("scheduler tick failed", "monitor_id", id, "err", err)
+				s.retryAt[id] = now.Add(s.Backoff)
 				continue
 			}
 			total++
 		}
-		if !progressed || len(ids) < s.Batch {
+		if !progressed || len(ids) < limit {
 			break
 		}
 	}
@@ -109,6 +119,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
 					s.log.Warn("scheduler behind", "lag_ms", lag.Milliseconds())
 				}
 				until = 0
+				if n == 0 {
+					// due, but its tick failed or the pass did: do not spin
+					until = time.Second
+				}
 			}
 			if s.OnLag != nil {
 				s.OnLag(lag)

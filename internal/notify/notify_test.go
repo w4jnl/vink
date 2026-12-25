@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -450,8 +451,16 @@ func TestGotifyMatrixSlackAlertmanager(t *testing.T) {
 	if err := r.Send(ctx, domain.ChannelAlertmanager, cfg, sample()); err != nil {
 		t.Fatal(err)
 	}
-	if c.path != "/api/v2/alerts" || !strings.Contains(c.body, `"alertname":"MonitorDown"`) || !strings.Contains(c.body, `"tag_backup":"true"`) || !strings.Contains(c.body, `"team":"ops"`) || !strings.Contains(c.body, `"severity":"critical"`) || strings.Contains(c.body, "endsAt") {
+	if c.path != "/api/v2/alerts" || !strings.Contains(c.body, `"alertname":"MonitorDown"`) || !strings.Contains(c.body, `"tag_backup":"true"`) || !strings.Contains(c.body, `"team":"ops"`) || !strings.Contains(c.body, `"severity":"critical"`) || !strings.Contains(c.body, "endsAt") {
 		t.Errorf("alertmanager down: %s %s", c.path, c.body)
+	}
+	type amAlert struct {
+		Labels map[string]string `json:"labels"`
+		EndsAt time.Time         `json:"endsAt"`
+	}
+	var fired, resolved []amAlert
+	if err := json.Unmarshal([]byte(c.body), &fired); err != nil || time.Until(fired[0].EndsAt) < 24*time.Hour {
+		t.Errorf("a down must stay active well past resolve_timeout: %v %s", err, c.body)
 	}
 	up := sample()
 	up.Event.From, up.Event.To = domain.StateDown, domain.StateUp
@@ -460,6 +469,9 @@ func TestGotifyMatrixSlackAlertmanager(t *testing.T) {
 	}
 	if !strings.Contains(c.body, `"endsAt":"2026-09-27T14:07:31Z"`) || !strings.Contains(c.body, `"alertname":"MonitorDown"`) {
 		t.Errorf("alertmanager resolve: %s", c.body)
+	}
+	if err := json.Unmarshal([]byte(c.body), &resolved); err != nil || !maps.Equal(fired[0].Labels, resolved[0].Labels) {
+		t.Errorf("the up must carry the labels of its down: %v %v %v", err, fired[0].Labels, resolved[0].Labels)
 	}
 	if err := r.Validate(domain.ChannelAlertmanager, []byte(`{"url":"https://am","labels":{"bad label":"x"}}`)); err == nil {
 		t.Error("label names are checked")

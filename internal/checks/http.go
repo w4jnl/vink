@@ -72,6 +72,10 @@ func (HTTP) Check(ctx context.Context, spec *domain.PullSpec, env Env) Result {
 	}
 	req.Header.Set("User-Agent", env.UserAgent)
 	for k, v := range h.Headers {
+		if http.CanonicalHeaderKey(k) == "Host" {
+			req.Host = v // net/http ignores it among the headers
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	start := time.Now()

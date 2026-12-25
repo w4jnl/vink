@@ -85,22 +85,30 @@ func (h *Web) publicPage(fn func(w http.ResponseWriter, r *http.Request) error) 
 }
 
 // CustomDomains serves a page on its own host name: a request for / on
-// that host is the page, /badge/... its badges. The page is served by
+// that host is the page, /badge/... its badges, and the page's stylesheet
+// and password form work there too. The page is served by
 // direct, at that host's root and with no path prefix, whatever prefix
 // the rest of vink lives under; every other request goes to mounted.
 func (h *Web) CustomDomains(mounted, direct http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/badge/") {
+		root := r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/badge/")
+		if root || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/s/") {
 			host := r.Host
 			if hp, _, err := net.SplitHostPort(host); err == nil {
 				host = hp
 			}
-			if page, err := h.svc.StatusPageByDomain(r.Context(), host); err == nil {
-				r2 := r.Clone(middleware.WithPrefix(r.Context(), ""))
-				r2.URL.Path = "/s/" + page.Slug + strings.TrimSuffix(r.URL.Path, "/")
-				r2.URL.RawPath = ""
-				direct.ServeHTTP(w, r2)
-				return
+			// a page saved before vink's own host was refused must not take it over
+			if page, err := h.svc.StatusPageByDomain(r.Context(), host); err == nil && !h.svc.OwnHost(host) {
+				own := "/s/" + page.Slug
+				if root || strings.HasPrefix(r.URL.Path, "/static/") || r.URL.Path == own || strings.HasPrefix(r.URL.Path, own+"/") {
+					r2 := r.Clone(middleware.WithPrefix(r.Context(), ""))
+					if root {
+						r2.URL.Path = own + strings.TrimSuffix(r.URL.Path, "/")
+						r2.URL.RawPath = ""
+					}
+					direct.ServeHTTP(w, r2)
+					return
+				}
 			}
 		}
 		mounted.ServeHTTP(w, r)
@@ -135,6 +143,16 @@ func (h *Web) statusUnlock(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := r.ParseForm(); err != nil {
 		return err
+	}
+	// each try costs a password hash: limit them by address, and how many run at once
+	if ok, _ := h.unlocks.Allow(middleware.ClientIP(r) + " " + page.Slug); !ok {
+		return h.renderLocked(w, r, page, "Too many attempts. Wait a minute and try again.", http.StatusTooManyRequests)
+	}
+	select {
+	case h.unlocking <- struct{}{}:
+		defer func() { <-h.unlocking }()
+	case <-r.Context().Done():
+		return nil
 	}
 	if !h.svc.CheckStatusPassword(page, r.PostFormValue("password")) {
 		return h.renderLocked(w, r, page, "Wrong password.", http.StatusUnauthorized)

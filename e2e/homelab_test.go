@@ -162,7 +162,7 @@ status_pages:
 	if out, err := in.vink("", "ls"); err != nil || !strings.Contains(out, "web") || !strings.Contains(out, "cert") {
 		t.Fatalf("ls: %s %v", out, err)
 	}
-	if code, body, _ := in.get("/metrics"); code != 200 || !strings.Contains(body, `vink_checks_total{kind="http",ok="true",project="homelab"}`) || !strings.Contains(body, `vink_monitors{kind="tls",org="homelab",project="homelab",state="up"} 1`) {
+	if code, body, _ := in.get("/metrics"); code != 200 || !strings.Contains(body, `vink_checks_total{kind="http",ok="true",org="homelab",project="homelab"}`) || !strings.Contains(body, `vink_monitors{kind="tls",org="homelab",project="homelab",state="up"} 1`) {
 		t.Fatalf("metrics: %d\n%s", code, body)
 	}
 	t.Logf("done in %s", time.Since(start).Round(time.Second))

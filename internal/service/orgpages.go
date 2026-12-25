@@ -41,7 +41,7 @@ func (s *Service) CreateOrgStatusPage(ctx context.Context, sc domain.Scope, p *d
 		return nil, err
 	}
 	p.OrgID, p.ProjectID = sc.OrgID, ""
-	if err := preparePage(p, password, ""); err != nil {
+	if err := s.preparePage(p, password, ""); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -110,7 +110,7 @@ func (s *Service) UpdateOrgStatusPage(ctx context.Context, sc domain.Scope, slug
 	if next.Slug == "" {
 		next.Slug = cur.Slug
 	}
-	if err := preparePage(&next, password, cur.PasswordHash); err != nil {
+	if err := s.preparePage(&next, password, cur.PasswordHash); err != nil {
 		return nil, err
 	}
 	var out *domain.StatusPage

@@ -19,6 +19,10 @@ type AlertmanagerConfig struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// alertmanagerHold is how long a down alert stays active without news: the
+// up ends it, and this bounds an alert whose up never comes.
+const alertmanagerHold = 7 * 24 * time.Hour
+
 // Alertmanager fires MonitorDown with the monitor, project and tags as
 // labels, and resolves it with endsAt when the monitor comes up.
 type Alertmanager struct {
@@ -75,6 +79,8 @@ func (a *Alertmanager) Send(ctx context.Context, cfg json.RawMessage, n Notifica
 	switch n.Kind() {
 	case "late":
 		labels["alertname"] = "MonitorLate"
+	case "up":
+		labels["severity"] = "critical" // as the down it resolves: Alertmanager matches on every label
 	case "test":
 		labels["alertname"] = "VinkTest"
 	}
@@ -108,7 +114,12 @@ func (a *Alertmanager) Send(ctx context.Context, cfg json.RawMessage, n Notifica
 	if n.Links.Monitor != "" {
 		alert["generatorURL"] = n.Links.Monitor
 	}
-	if n.Kind() == "up" {
+	switch n.Kind() {
+	case "down":
+		// Without an end Alertmanager closes the alert after its
+		// resolve_timeout (5 minutes) and announces a recovery.
+		alert["endsAt"] = time.Now().Add(alertmanagerHold).UTC().Format(time.RFC3339)
+	case "up":
 		// resolve: the same labels with an end
 		alert["endsAt"] = n.Event.At.UTC().Format(time.RFC3339)
 	}

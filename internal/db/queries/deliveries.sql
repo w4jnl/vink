@@ -2,17 +2,23 @@
 INSERT INTO deliveries (id, event_id, channel_id, project_id, monitor_id, route_id, kind, repeat, attempt, next_attempt_at, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: ListDueDeliveryChannels :many
+-- tenancy: root (dispatcher: each channel is drained on its own)
+SELECT DISTINCT channel_id FROM deliveries
+WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= ?;
+
 -- name: ListDueDeliveries :many
 -- tenancy: root (dispatcher)
-SELECT * FROM deliveries
-WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= ?
-ORDER BY next_attempt_at, created_at, id
+-- A row that waits for an earlier one of its monitor is left out: counted
+-- in the limit, waiting rows would crowd out the row they wait for.
+SELECT * FROM deliveries AS d
+WHERE d.channel_id = ? AND d.delivered_at IS NULL AND d.failed_at IS NULL AND d.next_attempt_at <= ?
+  AND NOT EXISTS (
+    SELECT 1 FROM deliveries AS e
+    WHERE e.monitor_id = d.monitor_id AND e.channel_id = d.channel_id
+      AND e.delivered_at IS NULL AND e.failed_at IS NULL AND e.created_at < d.created_at)
+ORDER BY d.next_attempt_at, d.created_at, d.id
 LIMIT ?;
-
--- name: CountEarlierPendingDeliveries :one
--- tenancy: root (dispatcher keeps per-monitor order)
-SELECT COUNT(*) FROM deliveries
-WHERE monitor_id = ? AND channel_id = ? AND delivered_at IS NULL AND failed_at IS NULL AND created_at < ?;
 
 -- name: MarkDeliveryDelivered :exec
 -- tenancy: root (dispatcher)

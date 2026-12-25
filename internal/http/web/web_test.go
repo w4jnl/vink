@@ -2720,3 +2720,58 @@ func TestSelectModeAndBulkActions(t *testing.T) {
 		t.Errorf("another org: %d", r.code)
 	}
 }
+
+// TestCustomDomainUnderAPath: a page with a password works on its own host
+// while vink lives under a path, and no page takes over vink's own host.
+func TestCustomDomainUnderAPath(t *testing.T) {
+	e := newEnvPrefix(t, "/vink")
+	ctx := context.Background()
+	page := &domain.StatusPage{Slug: "office", Title: "Office", CustomDomain: "status.example.test"}
+	if _, err := e.svc.CreateStatusPage(ctx, e.scope, page, "open sesame"); err != nil {
+		t.Fatal(err)
+	}
+	req := func(method, host, path, form string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		e.srv.ServeHTTP(rec, r)
+		return rec
+	}
+	const host = "status.example.test"
+	front := req("GET", host, "/", "")
+	css := regexp.MustCompile(`href="(/static/[^"]*tokens.css)"`).FindStringSubmatch(front.Body.String())
+	if front.Code != 200 || css == nil || !strings.Contains(front.Body.String(), `action="/s/office"`) {
+		t.Fatalf("locked page: %d %s", front.Code, front.Body.String())
+	}
+	if r := req("GET", host, css[1], ""); r.Code != 200 {
+		t.Errorf("stylesheet: %d", r.Code)
+	}
+	in := req("POST", host, "/s/office", "password=open+sesame")
+	if in.Code != 303 || in.Header().Get("Location") != "/s/office" || len(in.Result().Cookies()) != 1 {
+		t.Fatalf("unlock: %d %v", in.Code, in.Header())
+	}
+	if r := req("GET", host, "/", "", in.Result().Cookies()...); r.Code != 200 || strings.Contains(r.Body.String(), `name="password"`) {
+		t.Errorf("unlocked page: %d", r.Code)
+	}
+	for _, path := range []string{"/login", "/s/other", "/vink/s/office"} {
+		if r := req("GET", host, path, ""); path != "/vink/s/office" && r.Code != 404 {
+			t.Errorf("%s on the page's host: %d", path, r.Code)
+		}
+	}
+	// tries are limited by address
+	code := 0
+	for range 11 {
+		code = req("POST", host, "/s/office", "password=wrong").Code
+	}
+	if code != 429 {
+		t.Errorf("after many tries: %d, want 429", code)
+	}
+	// vink's own host stays vink's
+	page = &domain.StatusPage{Slug: "grab", Title: "Grab", Public: true, CustomDomain: "vink.test"}
+	if _, err := e.svc.CreateStatusPage(ctx, e.scope, page, ""); err == nil || !strings.Contains(err.Error(), "address of vink itself") {
+		t.Errorf("taking the instance's host: %v", err)
+	}
+}

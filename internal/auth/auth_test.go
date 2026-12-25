@@ -256,9 +256,24 @@ func TestProxyIdentity(t *testing.T) {
 	if p.InstanceAdmin {
 		t.Error("not an instance admin")
 	}
-	// proxy requests never need CSRF tokens
-	if !a.CheckCSRF(httptest.NewRequest("POST", "/x", nil), p) {
-		t.Error("proxy principal must pass CSRF")
+	// a proxy identity has no token: the request must come from this origin
+	for _, c := range []struct {
+		name, header, value string
+		want                bool
+	}{
+		{"a client that is no browser", "", "", true},
+		{"the page itself", "Sec-Fetch-Site", "same-origin", true},
+		{"another site", "Sec-Fetch-Site", "cross-site", false},
+		{"base_url behind a proxy that rewrites Host", "Origin", "https://vink.example.com", true},
+		{"another origin", "Origin", "https://evil.example", false},
+	} {
+		req := httptest.NewRequest("POST", "http://backend:8080/x", nil)
+		if c.header != "" {
+			req.Header.Set(c.header, c.value)
+		}
+		if got := a.CheckCSRF(req, p); got != c.want {
+			t.Errorf("CSRF, %s: %v, want %v", c.name, got, c.want)
+		}
 	}
 	// groups change on the next request: role drops to viewer
 	p, _ = a.Identify(proxyReq("10.0.0.1:1", "s3cret", "alice", "vink:homelab:viewer"))

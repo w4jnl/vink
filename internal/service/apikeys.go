@@ -115,7 +115,8 @@ func (s *Service) RevokeAPIKey(ctx context.Context, sc domain.Scope, id string) 
 }
 
 // VerifyAPIKey resolves a bearer token to its key. Verified tokens are
-// cached for five minutes so argon2 runs once per key, not per request.
+// cached for five minutes so argon2 runs once per key, not per request;
+// every use still reads whether the key was revoked.
 func (s *Service) VerifyAPIKey(ctx context.Context, token string) (*domain.APIKey, error) {
 	prefix, ok := secrets.ParseAPIKeyPrefix(token)
 	if !ok {
@@ -123,6 +124,15 @@ func (s *Service) VerifyAPIKey(ctx context.Context, token string) (*domain.APIKe
 	}
 	fp := secrets.Fingerprint(token)
 	if k, ok := s.keyCache.get(fp, s.now()); ok {
+		// another process (vink admin on the host) may have revoked it
+		revoked, err := s.db.Read().GetAPIKeyRevokedAt(ctx, k.ID)
+		if err != nil || revoked != nil {
+			s.keyCache.forget(prefix)
+			if err != nil && !db.IsNotFound(err) {
+				return nil, err
+			}
+			return nil, domain.ErrUnauthorized
+		}
 		s.touchKey(ctx, k)
 		return k, nil
 	}

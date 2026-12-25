@@ -108,3 +108,58 @@ func TestPoolRunLoopStops(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 }
+
+// clockRunner reschedules each monitor after its run; "slow" hangs.
+type clockRunner struct {
+	mu   sync.Mutex
+	next map[string]time.Time
+	fast int
+}
+
+func (r *clockRunner) ListDueChecks(_ context.Context, now time.Time, limit int) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []string
+	if !r.next["slow"].After(now) {
+		ids = append(ids, "slow") // the longest due comes first, as in SQL
+	}
+	if !r.next["fast"].After(now) {
+		ids = append(ids, "fast")
+	}
+	return ids[:min(limit, len(ids))], nil
+}
+
+func (r *clockRunner) NextCheckDueAt(context.Context) (time.Time, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.next["slow"].Before(r.next["fast"]) {
+		return r.next["slow"], true, nil
+	}
+	return r.next["fast"], true, nil
+}
+
+func (r *clockRunner) RunCheck(ctx context.Context, id string, _ time.Time) error {
+	if id == "slow" {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fast++
+	r.next[id] = time.Now().Add(10 * time.Millisecond)
+	return nil
+}
+
+func TestPoolHangingCheckHoldsUpNobodyElse(t *testing.T) {
+	r := &clockRunner{next: map[string]time.Time{"slow": time.Now(), "fast": time.Now()}}
+	p := NewPool(r, 2, NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	p.Batch = 1
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	if err := p.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("run: %v", err)
+	}
+	if r.fast < 2 {
+		t.Fatalf("the healthy monitor ran %d times beside a hanging one", r.fast)
+	}
+}

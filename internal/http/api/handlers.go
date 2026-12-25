@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -160,7 +159,7 @@ func (a *API) listMonitors(w http.ResponseWriter, r *http.Request) error {
 			next = &c
 			break
 		}
-		items = append(items, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+		items = append(items, monitorOut(a.svc, project, m, sc))
 	}
 	writeJSON(w, http.StatusOK, page[MonitorOut]{Items: items, NextCursor: next})
 	return nil
@@ -179,12 +178,12 @@ func (a *API) createMonitor(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := a.svc.CreateMonitor(r.Context(), sc, in.toDomain())
+	m, err := a.svc.CreateMonitor(r.Context(), sc, in.ToDomain())
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Location", locationFor(r, "/monitors/"+m.Slug))
-	writeJSON(w, http.StatusCreated, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	writeJSON(w, http.StatusCreated, monitorOut(a.svc, project, m, sc))
 	return nil
 }
 
@@ -212,7 +211,7 @@ func (a *API) getMonitor(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc))
 	return nil
 }
 
@@ -231,12 +230,8 @@ func (a *API) patchMonitor(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	in := monitorInFrom(cur)
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
-	if err != nil {
-		return badRequest("read body: %v", err)
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		return badRequest("invalid JSON body: %v", err)
+	if err := patchFields(r, &in); err != nil {
+		return err
 	}
 	return a.updateMonitor(w, r, in)
 }
@@ -248,11 +243,11 @@ func (a *API) updateMonitor(w http.ResponseWriter, r *http.Request, in MonitorIn
 	if err != nil {
 		return err
 	}
-	m, err := a.svc.UpdateMonitor(ctx, sc, r.PathValue("slug"), in.toDomain())
+	m, err := a.svc.UpdateMonitor(ctx, sc, r.PathValue("slug"), in.ToDomain())
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc))
 	return nil
 }
 
@@ -288,7 +283,7 @@ func (a *API) setPaused(w http.ResponseWriter, r *http.Request, paused bool) err
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc))
 	return nil
 }
 
@@ -304,7 +299,7 @@ func (a *API) checkMonitor(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc.CanSeePingKey()))
+	writeJSON(w, http.StatusOK, monitorOut(a.svc, project, m, sc))
 	return nil
 }
 
@@ -453,7 +448,20 @@ func (a *API) listIncidents(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	open := r.URL.Query().Get("open") == "1"
-	incidents, err := a.svc.ListIncidents(r.Context(), scope(r), open, limit, time.Time{})
+	cursor, err := decodeCursor(r.URL.Query().Get("cursor"), 3)
+	if err != nil {
+		return err
+	}
+	var incidents []*domain.Incident
+	if cursor != nil {
+		ms, perr := strconv.ParseInt(cursor[1], 10, 64)
+		if perr != nil || open {
+			return badRequest("invalid cursor")
+		}
+		incidents, err = a.svc.ListIncidentsAfter(r.Context(), scope(r), service.IncidentCursor{Open: cursor[0] == "1", OpenedAt: domain.FromMillis(ms), ID: cursor[2]}, limit)
+	} else {
+		incidents, err = a.svc.ListIncidents(r.Context(), scope(r), open, limit, time.Time{})
+	}
 	if err != nil {
 		return err
 	}
@@ -461,7 +469,17 @@ func (a *API) listIncidents(w http.ResponseWriter, r *http.Request) error {
 	for _, i := range incidents {
 		items = append(items, incidentOut(i))
 	}
-	writeJSON(w, http.StatusOK, page[IncidentOut]{Items: items})
+	var next *string
+	if !open && len(incidents) == limit { // open=1 always lists them all
+		last := incidents[len(incidents)-1]
+		isOpen := "0"
+		if last.Open() {
+			isOpen = "1"
+		}
+		c := encodeCursor(isOpen, strconv.FormatInt(domain.Millis(last.OpenedAt), 10), last.ID)
+		next = &c
+	}
+	writeJSON(w, http.StatusOK, page[IncidentOut]{Items: items, NextCursor: next})
 	return nil
 }
 

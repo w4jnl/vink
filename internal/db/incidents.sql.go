@@ -123,7 +123,7 @@ const listIncidents = `-- name: ListIncidents :many
 SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id LEFT JOIN events e ON e.id = i.open_event_id
 WHERE i.project_id = ?1 AND (i.resolved_at IS NULL OR i.resolved_at >= ?2)
-ORDER BY (i.resolved_at IS NULL) DESC, i.opened_at DESC
+ORDER BY (i.resolved_at IS NULL) DESC, i.opened_at DESC, i.id DESC
 LIMIT ?3
 `
 
@@ -159,6 +159,88 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 	var items []ListIncidentsRow
 	for rows.Next() {
 		var i ListIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.ProjectID,
+			&i.OpenedAt,
+			&i.ResolvedAt,
+			&i.AckedBy,
+			&i.AckedAt,
+			&i.OpenEventID,
+			&i.CloseEventID,
+			&i.Note,
+			&i.MonitorSlug,
+			&i.MonitorName,
+			&i.MonitorTags,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentsAfter = `-- name: ListIncidentsAfter :many
+SELECT i.id, i.monitor_id, i.project_id, i.opened_at, i.resolved_at, i.acked_by, i.acked_at, i.open_event_id, i.close_event_id, i.note, m.slug AS monitor_slug, m.name AS monitor_name, m.tags AS monitor_tags, COALESCE(e.reason, '') AS reason
+FROM incidents i JOIN monitors m ON m.id = i.monitor_id LEFT JOIN events e ON e.id = i.open_event_id
+WHERE i.project_id = ?1
+  AND ((i.resolved_at IS NULL) < CAST(?2 AS INTEGER)
+    OR ((i.resolved_at IS NULL) = CAST(?2 AS INTEGER)
+      AND (i.opened_at < ?3 OR (i.opened_at = ?3 AND i.id < ?4))))
+ORDER BY (i.resolved_at IS NULL) DESC, i.opened_at DESC, i.id DESC
+LIMIT ?5
+`
+
+type ListIncidentsAfterParams struct {
+	ProjectID  string
+	CursorOpen int64
+	CursorAt   int64
+	CursorID   string
+	Limit      int64
+}
+
+type ListIncidentsAfterRow struct {
+	ID           string
+	MonitorID    string
+	ProjectID    string
+	OpenedAt     int64
+	ResolvedAt   *int64
+	AckedBy      *string
+	AckedAt      *int64
+	OpenEventID  string
+	CloseEventID *string
+	Note         string
+	MonitorSlug  string
+	MonitorName  string
+	MonitorTags  string
+	Reason       string
+}
+
+// The pages after the first of ListIncidents, in its order: the cursor is
+// the last incident of the page before (open 1 or 0, opened_at, id).
+func (q *Queries) ListIncidentsAfter(ctx context.Context, arg ListIncidentsAfterParams) ([]ListIncidentsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIncidentsAfter,
+		arg.ProjectID,
+		arg.CursorOpen,
+		arg.CursorAt,
+		arg.CursorID,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentsAfterRow
+	for rows.Next() {
+		var i ListIncidentsAfterRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.MonitorID,

@@ -9,25 +9,6 @@ import (
 	"context"
 )
 
-const countEarlierPendingDeliveries = `-- name: CountEarlierPendingDeliveries :one
-SELECT COUNT(*) FROM deliveries
-WHERE monitor_id = ? AND channel_id = ? AND delivered_at IS NULL AND failed_at IS NULL AND created_at < ?
-`
-
-type CountEarlierPendingDeliveriesParams struct {
-	MonitorID string
-	ChannelID string
-	CreatedAt int64
-}
-
-// tenancy: root (dispatcher keeps per-monitor order)
-func (q *Queries) CountEarlierPendingDeliveries(ctx context.Context, arg CountEarlierPendingDeliveriesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEarlierPendingDeliveries, arg.MonitorID, arg.ChannelID, arg.CreatedAt)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countPendingDeliveries = `-- name: CountPendingDeliveries :one
 SELECT COUNT(*) FROM deliveries WHERE delivered_at IS NULL AND failed_at IS NULL
 `
@@ -195,20 +176,27 @@ func (q *Queries) ListDeliveriesForEvent(ctx context.Context, arg ListDeliveries
 }
 
 const listDueDeliveries = `-- name: ListDueDeliveries :many
-SELECT id, event_id, channel_id, project_id, monitor_id, route_id, kind, repeat, attempt, next_attempt_at, delivered_at, failed_at, error, created_at FROM deliveries
-WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= ?
-ORDER BY next_attempt_at, created_at, id
+SELECT id, event_id, channel_id, project_id, monitor_id, route_id, kind, repeat, attempt, next_attempt_at, delivered_at, failed_at, error, created_at FROM deliveries AS d
+WHERE d.channel_id = ? AND d.delivered_at IS NULL AND d.failed_at IS NULL AND d.next_attempt_at <= ?
+  AND NOT EXISTS (
+    SELECT 1 FROM deliveries AS e
+    WHERE e.monitor_id = d.monitor_id AND e.channel_id = d.channel_id
+      AND e.delivered_at IS NULL AND e.failed_at IS NULL AND e.created_at < d.created_at)
+ORDER BY d.next_attempt_at, d.created_at, d.id
 LIMIT ?
 `
 
 type ListDueDeliveriesParams struct {
+	ChannelID     string
 	NextAttemptAt int64
 	Limit         int64
 }
 
 // tenancy: root (dispatcher)
+// A row that waits for an earlier one of its monitor is left out: counted
+// in the limit, waiting rows would crowd out the row they wait for.
 func (q *Queries) ListDueDeliveries(ctx context.Context, arg ListDueDeliveriesParams) ([]Delivery, error) {
-	rows, err := q.db.QueryContext(ctx, listDueDeliveries, arg.NextAttemptAt, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listDueDeliveries, arg.ChannelID, arg.NextAttemptAt, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +223,35 @@ func (q *Queries) ListDueDeliveries(ctx context.Context, arg ListDueDeliveriesPa
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDueDeliveryChannels = `-- name: ListDueDeliveryChannels :many
+SELECT DISTINCT channel_id FROM deliveries
+WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= ?
+`
+
+// tenancy: root (dispatcher: each channel is drained on its own)
+func (q *Queries) ListDueDeliveryChannels(ctx context.Context, nextAttemptAt int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDueDeliveryChannels, nextAttemptAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var channel_id string
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

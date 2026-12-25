@@ -84,6 +84,18 @@ func (q *Queries) GetAPIKey(ctx context.Context, arg GetAPIKeyParams) (ApiKey, e
 	return i, err
 }
 
+const getAPIKeyRevokedAt = `-- name: GetAPIKeyRevokedAt :one
+SELECT revoked_at FROM api_keys WHERE id = ?
+`
+
+// tenancy: root (re-checks a cached key on every use)
+func (q *Queries) GetAPIKeyRevokedAt(ctx context.Context, id string) (*int64, error) {
+	row := q.db.QueryRowContext(ctx, getAPIKeyRevokedAt, id)
+	var revoked_at *int64
+	err := row.Scan(&revoked_at)
+	return revoked_at, err
+}
+
 const listAPIKeys = `-- name: ListAPIKeys :many
 SELECT id, project_id, org_id, name, prefix, hash, access, created_by, created_at, last_used_at, revoked_at FROM api_keys WHERE project_id = ? AND revoked_at IS NULL ORDER BY created_at
 `

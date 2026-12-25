@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -270,7 +271,7 @@ func TestDeliveryFailureBackoffAndDisabledChannel(t *testing.T) {
 	if sent != 0 || failed != 0 {
 		t.Fatalf("first attempt: sent=%d failed=%d", sent, failed)
 	}
-	due, _ := f.svc.DueDeliveries(ctx, f.clock.Now().Add(31*time.Second), 10)
+	due, _ := f.svc.DueDeliveries(ctx, ch.ID, f.clock.Now().Add(31*time.Second), 10)
 	if len(due) != 1 || due[0].Attempt != 1 || !strings.Contains(due[0].Error, "503") {
 		t.Fatalf("rescheduled row: %+v", due)
 	}
@@ -280,7 +281,7 @@ func TestDeliveryFailureBackoffAndDisabledChannel(t *testing.T) {
 	}
 	f.clock.Add(time.Minute)
 	_, _, _ = disp.RunOnce(ctx)
-	due, _ = f.svc.DueDeliveries(ctx, f.clock.Now().Add(3*time.Minute), 10)
+	due, _ = f.svc.DueDeliveries(ctx, ch.ID, f.clock.Now().Add(3*time.Minute), 10)
 	if len(due) != 1 || !strings.Contains(due[0].Error, "disabled") {
 		t.Fatalf("disabled channel: %+v", due)
 	}
@@ -309,5 +310,78 @@ func TestChannelTest(t *testing.T) {
 	_, err := f.svc.CreateChannel(ctx, f.member, &domain.Channel{Name: "bad", Kind: domain.ChannelWebhook, Config: json.RawMessage(`{"url":"ftp://x"}`), Enabled: true})
 	if _, ok := domain.AsValidation(err); !ok {
 		t.Fatalf("expected validation error from the registry, got %v", err)
+	}
+}
+
+// Sixty monitors go down while their channel is unreachable and come back
+// before the retries: the ups that wait must not crowd out the downs they
+// wait for, nor another org's alert.
+func TestWaitingDeliveriesDoNotBlockTheOutbox(t *testing.T) {
+	f := newFixture(t)
+	withNotifier(t, f)
+	ctx := context.Background()
+	bad, good := newReceiver(t), newReceiver(t)
+	bad.fail = true
+	channel := func(name, url string) {
+		t.Helper()
+		if _, err := f.svc.CreateChannel(ctx, f.member, &domain.Channel{Name: name, Kind: domain.ChannelWebhook, Config: json.RawMessage(`{"url":"` + url + `"}`), Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ping := func(key, slug string, sig domain.Signal) {
+		t.Helper()
+		tgt, err := f.svc.ResolvePing(ctx, key, slug, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.svc.RecordPing(ctx, tgt, PingObservation{Signal: sig}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disp := engine.NewDispatcher(f.svc, f.svc.log, f.clock.Now)
+	run := func() {
+		t.Helper()
+		if _, _, err := disp.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	channel("bad", bad.srv.URL)
+	const n = 60
+	for i := range n {
+		f.heartbeat(t, fmt.Sprintf("job%d", i), "24h", "1h")
+		ping(f.project.PingKey, fmt.Sprintf("job%d", i), domain.SignalFail)
+	}
+	run()
+	run()
+	f.clock.Add(time.Second)
+	for i := range n {
+		ping(f.project.PingKey, fmt.Sprintf("job%d", i), domain.SignalOK)
+	}
+	org, err := f.svc.CreateOrg(ctx, f.admin, "other", "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.svc.CreateProject(ctx, f.admin, org.ID, "p", "P", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.member.OrgID, f.member.ProjectID = org.ID, p.ID
+	channel("good", good.srv.URL)
+	f.heartbeat(t, "victim", "24h", "1h")
+	ping(p.PingKey, "victim", domain.SignalFail)
+	run()
+	if good.count() != 1 {
+		t.Fatalf("the healthy channel got %d posts, want 1", good.count())
+	}
+	// the channel comes back: every down, then every up
+	bad.mu.Lock()
+	bad.fail, bad.bodies = false, nil
+	bad.mu.Unlock()
+	f.clock.Add(time.Minute)
+	for range 5 {
+		run()
+	}
+	if bad.count() != 2*n || bad.last()["event"] != "up" {
+		t.Fatalf("after the repair: %d posts, last %v; want %d ending in up", bad.count(), bad.last()["event"], 2*n)
 	}
 }
