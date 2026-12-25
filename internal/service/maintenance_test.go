@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +133,46 @@ func TestMaintenanceEndNowAndPullChecks(t *testing.T) {
 	}
 	if _, err := f.svc.Maintenance(ctx, f.member, w.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("deleted: %v", err)
+	}
+}
+
+// A down announced before a window gets its up also when the monitor
+// recovers inside it; what happens only inside the window stays silent.
+func TestRecoveryInsideMaintenanceIsSent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.channelAndRoute(t, []domain.State{domain.StateDown, domain.StateLate, domain.StateUp})
+	f.heartbeat(t, "job", "24h", "1h", "prod")
+	ping := func(sig domain.Signal) {
+		t.Helper()
+		tgt, err := f.svc.ResolvePing(ctx, f.project.PingKey, "job", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.svc.RecordPing(ctx, tgt, PingObservation{Signal: sig}); err != nil {
+			t.Fatal(err)
+		}
+		f.clock.Add(time.Minute)
+	}
+	ping(domain.SignalFail)
+	now := f.clock.Now()
+	from, to := now.Add(-time.Second), now.Add(time.Hour)
+	if _, err := f.svc.CreateMaintenance(ctx, f.member, &domain.Maintenance{Name: "patching", StartsAt: &from, EndsAt: &to}); err != nil {
+		t.Fatal(err)
+	}
+	ping(domain.SignalOK)
+	ping(domain.SignalFail)
+	ping(domain.SignalOK)
+	sent, err := f.svc.RecentDeliveries(ctx, f.member, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := []string{}
+	for _, d := range sent {
+		kinds = append(kinds, d.Kind)
+	}
+	slices.Sort(kinds)
+	if !slices.Equal(kinds, []string{"down", "up"}) {
+		t.Fatalf("deliveries: %v, want one down and its up", kinds)
 	}
 }
