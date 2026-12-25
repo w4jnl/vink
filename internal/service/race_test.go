@@ -150,3 +150,36 @@ func TestRevokedElsewhereStopsACachedKey(t *testing.T) {
 		t.Fatalf("a revoked key: %v", err)
 	}
 }
+
+func TestOnlyOwnersChangeAnOwner(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var ids []string
+	for _, name := range []string{"o1", "o2"} {
+		u, err := f.svc.CreateLocalUser(ctx, f.admin, name, "", name, "a long password", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.SetMembership(ctx, f.admin, u.ID, f.org.ID, domain.RoleOwner); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, u.ID)
+	}
+	refused := func(err error) bool {
+		var ve *domain.ValidationError
+		return errors.As(err, &ve)
+	}
+	as := func(r domain.Role) domain.Scope { return domain.Scope{OrgID: f.org.ID, Role: r, Actor: "user:x"} }
+	if err := f.svc.SetMembership(ctx, as(domain.RoleAdmin), ids[0], f.org.ID, domain.RoleViewer); !refused(err) {
+		t.Errorf("an admin demotes an owner: %v", err)
+	}
+	if err := f.svc.RemoveMembership(ctx, as(domain.RoleAdmin), ids[0], f.org.ID); !refused(err) {
+		t.Errorf("an admin removes an owner: %v", err)
+	}
+	if err := f.svc.SetMembership(ctx, as(domain.RoleOwner), ids[0], f.org.ID, domain.RoleViewer); err != nil {
+		t.Errorf("an owner demotes an owner: %v", err)
+	}
+	if err := f.svc.RemoveMembership(ctx, as(domain.RoleAdmin), ids[0], f.org.ID); err != nil {
+		t.Errorf("an admin removes a viewer: %v", err)
+	}
+}

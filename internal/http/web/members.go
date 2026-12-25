@@ -188,7 +188,9 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 	derived := map[string]int{}
 	for _, m := range members {
 		self := m.UserID == c.principal.User.ID
-		locked := m.Source != "local" || self
+		// an owner is changed by owners and instance admins only
+		above := m.Role == domain.RoleOwner && !owner
+		locked := m.Source != "local" || self || above
 		title := ui.HTML(esc(m.Name()))
 		if self {
 			title += " " + ui.Tag("you")
@@ -205,7 +207,7 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 		switch {
 		case self:
 			row.Actions = ""
-		case m.Source != "local":
+		case m.Source != "local", above:
 			row.Actions = ui.Button(ui.ButtonProps{Label: "Remove", Disabled: true})
 		default:
 			row.Actions = postForm(c, root+"/"+m.UserID+"/remove", false, ui.Button(ui.ButtonProps{Label: "Remove", Variant: "danger", Confirm: "Really remove?", Type: "submit"}))

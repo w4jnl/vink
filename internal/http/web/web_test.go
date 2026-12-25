@@ -1805,7 +1805,7 @@ func TestMembersInvitesAndOwnerActions(t *testing.T) {
 		t.Fatalf("transfer: %d %s", moved.code, moved.body)
 	}
 	after := e.get(moved.hdr.Get("Location"), false)
-	after.has(t, `Ownership of homelab went to Bob Jansen. You stay on as admin.`, `aria-label="Role for Jaro" disabled`, `<option value="admin" selected>admin</option>`, `aria-label="Role for Bob Jansen" hx-post=`, `<option value="owner" selected>owner</option>`)
+	after.has(t, `Ownership of homelab went to Bob Jansen. You stay on as admin.`, `aria-label="Role for Jaro" disabled`, `<option value="admin" selected>admin</option>`, `aria-label="Role for Bob Jansen" disabled hx-post=`, `<option value="owner" selected>owner</option>`)
 	if strings.Contains(after.body, "Owner actions") {
 		t.Error("an admin gets no owner actions")
 	}
