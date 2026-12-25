@@ -212,6 +212,9 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "priority": {
+          "type": "integer"
         }
       },
       "description": "The kind's fields sit beside name and kind: to and from for smtp; url, method, headers and body_template for webhook; url, topic, token and priority for ntfy. A secret written as *** keeps the stored value."

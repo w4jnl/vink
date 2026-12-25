@@ -140,3 +140,20 @@ func TestRunWakesOnBusAndTimer(t *testing.T) {
 	}
 	t.Fatal("bus event did not wake the scheduler")
 }
+
+func TestSchedulerBacksOffAFailingMonitor(t *testing.T) {
+	start := time.Now()
+	f := &fakeTicker{due: map[string]time.Time{"bad": start.Add(-time.Minute)}, fail: map[string]bool{"bad": true}}
+	s := NewScheduler(f, NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_ = s.Run(ctx)
+	if len(f.tick) != 1 {
+		t.Fatalf("a failing monitor was tried %d times in 200 ms, want 1", len(f.tick))
+	}
+	s.now = func() time.Time { return start.Add(time.Minute) }
+	f.fail["bad"] = false
+	if n, _ := s.RunOnce(context.Background()); n != 1 {
+		t.Fatal("it must be tried again after the backoff")
+	}
+}

@@ -22,6 +22,8 @@ Self-hosted heartbeat and uptime monitor: jobs ping it (push), and it probes ser
 - Tenancy is structural. Every project-scoped query filters by `project_id`, and a cross-tenant request returns 404. Keep the cross-tenant test suite green.
 - UI markup must match what `docs/design-system/components/bundle.js` returns for that component; take styles from `bundle.css` and `tokens.css`. Do not add screens, modals, colours or components beyond the design system without asking.
 - Never make outbound network calls unless configuration asks for them: no telemetry, update checks or CDN fonts.
+- Changes go through a branch and a pull request, merged with a merge commit. A release gets its own small PR with the CHANGELOG heading and the version in README.md, then `scripts/release.sh`.
+- Reads across projects walk the projects' own scopes; they add no SQL that skips `project_id`.
 - Before calling a task done: `make generate` (sqlc) is clean, `make lint` passes, `make test` passes.
 
 ## Commands (create these in phase 0)

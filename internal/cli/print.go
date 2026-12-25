@@ -3,8 +3,10 @@ package cli
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/fatih/color"
 )
@@ -13,11 +15,20 @@ import (
 var glyphs = map[string]string{"up": "●", "late": "◐", "down": "◆", "paused": "‖", "new": "◌"}
 
 var stateColors = map[string]*color.Color{
-	"up":     color.RGB(0x5F, 0xC4, 0x7A),
-	"late":   color.RGB(0xE8, 0x96, 0x3C),
-	"down":   color.RGB(0xF0, 0x64, 0x5A),
-	"paused": color.RGB(0x8A, 0x99, 0x9C),
-	"new":    color.RGB(0x8A, 0x99, 0x9C),
+	"up":     rgb(0x5F, 0xC4, 0x7A),
+	"late":   rgb(0xE8, 0x96, 0x3C),
+	"down":   rgb(0xF0, 0x64, 0x5A),
+	"paused": rgb(0x8A, 0x99, 0x9C),
+	"new":    rgb(0x8A, 0x99, 0x9C),
+}
+
+// rgb is a colour that is written whenever it is used: the Printer knows
+// whether to colour, and fatih/color's own guess from os.Stdout would
+// undo --color always in a pipe.
+func rgb(r, g, b int) *color.Color {
+	c := color.RGB(r, g, b)
+	c.EnableColor()
+	return c
 }
 
 // Printer writes tables, with colour only when asked.
@@ -53,16 +64,38 @@ func (p *Printer) Glyph(s string) string {
 	return g
 }
 
-// Table prints aligned columns.
+// colorCodes are the sequences that take no room on the screen.
+var colorCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// visible is how many columns s takes, colour codes left out.
+func visible(s string) int {
+	return utf8.RuneCountInString(colorCodes.ReplaceAllString(s, ""))
+}
+
+// Table prints aligned columns, two spaces apart. A cell may be coloured.
 func (p *Printer) Table(header []string, rows [][]string) {
-	tw := tabwriter.NewWriter(p.Out, 0, 4, 2, ' ', 0)
 	if len(header) > 0 {
-		fmt.Fprintln(tw, strings.Join(header, "\t"))
+		rows = append([][]string{header}, rows...)
+	}
+	var widths []int
+	for _, r := range rows {
+		for i, cell := range r {
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], visible(cell))
+		}
 	}
 	for _, r := range rows {
-		fmt.Fprintln(tw, strings.Join(r, "\t"))
+		var line strings.Builder
+		for i, cell := range r {
+			line.WriteString(cell)
+			if i < len(r)-1 {
+				line.WriteString(strings.Repeat(" ", widths[i]-visible(cell)+2))
+			}
+		}
+		fmt.Fprintln(p.Out, line.String())
 	}
-	_ = tw.Flush()
 }
 
 // KV prints aligned key-value lines.

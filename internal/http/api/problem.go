@@ -4,12 +4,14 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/w4jnl/vink/internal/auth"
@@ -73,7 +75,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 		}
 		p.Type, p.Title, p.Status = "internal", "Internal error", http.StatusInternalServerError
 		p.Detail = "request " + middleware.GetRequestID(r.Context())
-		log.Error("api error", "err", err, "path", r.URL.Path, "req_id", middleware.GetRequestID(r.Context()))
+		log.Error("api error", "err", err, "path", middleware.LogPath(r.URL.Path), "req_id", middleware.GetRequestID(r.Context()))
 	}
 	p.Type = problemBase + p.Type
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -116,6 +118,33 @@ func decodeJSON(r *http.Request, v any) error {
 	}
 	if dec.More() {
 		return badRequest("invalid JSON body: trailing data")
+	}
+	return nil
+}
+
+// patchFields replaces the top-level fields of v, a struct, that the JSON
+// body names and leaves the others. A named field is replaced whole:
+// decoding onto the old value would keep what the body left out of it.
+func patchFields(r *http.Request, v any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+	if err != nil {
+		return badRequest("read body: %v", err)
+	}
+	var named map[string]json.RawMessage
+	if err := json.Unmarshal(body, &named); err != nil {
+		return badRequest("invalid JSON body: %v", err)
+	}
+	val := reflect.ValueOf(v).Elem()
+	for i := range val.NumField() {
+		name, _, _ := strings.Cut(val.Type().Field(i).Tag.Get("json"), ",")
+		if _, ok := named[name]; ok {
+			val.Field(i).SetZero()
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return badRequest("invalid JSON body: %v", err)
 	}
 	return nil
 }

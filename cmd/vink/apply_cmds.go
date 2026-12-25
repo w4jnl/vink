@@ -30,7 +30,7 @@ func newApplyCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply -f vink.yaml",
 		Short: "Apply a declarative file to the project, or an org file to its projects, and print the diff",
-		Long:  "Reads the file, expands ${VAR} from the environment, checks it against docs/apply-schema.json and sends it to the server. A project file applies to the context's project; an org file (org: and projects:) needs a context with an org key and applies every project it names. Exit 1 on a validation error, 2 on a server error.",
+		Long:  "Reads the file, expands ${VAR} in its values from the environment ($${VAR} is a literal ${VAR}), checks it against docs/apply-schema.json and sends it to the server. A project file applies to the context's project; an org file (org: and projects:) needs a context with an org key and applies every project it names. Exit 1 on a validation error, 2 on a server error.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			data, err := readInput(cmd, file)
 			if err != nil {
@@ -129,11 +129,12 @@ func newExportCmd(g *globals) *cobra.Command {
 				_, err := cmd.OutOrStdout().Write(raw)
 				return err
 			}
-			mode := os.FileMode(0o644)
 			if secrets {
-				mode = 0o600
+				err = cli.WritePrivate(out, raw)
+			} else {
+				err = os.WriteFile(out, raw, 0o644) //nolint:gosec // without --secrets the file holds none
 			}
-			if err := os.WriteFile(out, raw, mode); err != nil {
+			if err != nil {
 				return cli.UserError("%v", err)
 			}
 			if !f.quiet {

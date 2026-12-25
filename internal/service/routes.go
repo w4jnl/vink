@@ -193,12 +193,3 @@ func (s *Service) DeleteRoute(ctx context.Context, sc domain.Scope, id string) e
 		return s.record(ctx, q, sc, e)
 	})
 }
-
-// RouteCountForChannel says how many routes send to a channel.
-func (s *Service) RouteCountForChannel(ctx context.Context, sc domain.Scope, channelID string) (int, error) {
-	if err := requireProject(sc); err != nil {
-		return 0, err
-	}
-	n, err := s.db.Read().CountRoutesForChannel(ctx, db.CountRoutesForChannelParams{ProjectID: sc.ProjectID, ChannelID: channelID})
-	return int(n), err
-}

@@ -145,11 +145,6 @@ func (a *API) Mount(mux *http.ServeMux) {
 	})
 }
 
-// RegisterExtra lets later packages add a route with the same wrapping.
-func (a *API) RegisterExtra(mux *http.ServeMux, method, path string, h handlerFunc) {
-	a.register(mux, method, path, h, false)
-}
-
 func (a *API) register(mux *http.ServeMux, method, path string, h handlerFunc, meRoute bool) {
 	a.Routes = append(a.Routes, method+" "+path)
 	mode := modeProject
@@ -210,18 +205,17 @@ func (a *API) wrap(h handlerFunc, mode scopeMode, sessionPath, orgKeys bool) htt
 				return
 			}
 		} else {
-			principal, err = a.auth.Identify(r)
-			var ref *auth.RefusedError
-			if errors.As(err, &ref) {
-				writeError(w, r, a.log, errors.Join(domain.ErrUnauthorized, ref))
-				return
-			}
+			principal, err = a.auth.IdentifySession(r)
 			if err != nil {
 				writeError(w, r, a.log, err)
 				return
 			}
 			if principal == nil {
 				writeError(w, r, a.log, domain.ErrUnauthorized)
+				return
+			}
+			if a.auth.NeedsTOTPSetup(principal) {
+				writeError(w, r, a.log, fmt.Errorf("%w: set up two-factor on the account page first", domain.ErrForbidden))
 				return
 			}
 			if !isRead(r.Method) && !a.auth.CheckCSRF(r, principal) {

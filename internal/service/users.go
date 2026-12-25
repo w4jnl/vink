@@ -172,12 +172,12 @@ func (s *Service) SetInstanceAdmin(ctx context.Context, sc domain.Scope, subject
 	if u.InstanceAdmin == admin {
 		return nil
 	}
-	if !admin {
-		if err := s.keepLastInstanceAdmin(ctx, u); err != nil {
-			return err
-		}
-	}
 	return s.db.Tx(ctx, func(q *db.Queries) error {
+		if !admin {
+			if err := keepLastInstanceAdmin(ctx, q, u); err != nil {
+				return err
+			}
+		}
 		if _, err := q.SetInstanceAdmin(ctx, db.SetInstanceAdminParams{IsInstanceAdmin: admin, ID: u.ID}); err != nil {
 			return err
 		}
@@ -192,12 +192,13 @@ func (s *Service) SetInstanceAdmin(ctx context.Context, sc domain.Scope, subject
 }
 
 // keepLastInstanceAdmin refuses to demote or disable the only active
-// instance admin, whoever asks: a person, a key or the CLI.
-func (s *Service) keepLastInstanceAdmin(ctx context.Context, u *domain.User) error {
+// instance admin, whoever asks: a person, a key or the CLI. Like
+// keepLastOwner it runs in the transaction of the change.
+func keepLastInstanceAdmin(ctx context.Context, q *db.Queries, u *domain.User) error {
 	if !u.InstanceAdmin || u.Disabled() {
 		return nil
 	}
-	n, err := s.db.Read().CountActiveInstanceAdmins(ctx)
+	n, err := q.CountActiveInstanceAdmins(ctx)
 	if err != nil {
 		return err
 	}
@@ -445,16 +446,16 @@ func (s *Service) SetMembership(ctx context.Context, sc domain.Scope, userID, or
 			return err
 		}
 	}
-	if role != domain.RoleOwner {
-		if err := s.keepLastOwner(ctx, userID, orgID); err != nil {
-			return err
-		}
-	}
 	from := ""
 	if cur, err := s.db.Read().GetMembership(ctx, db.GetMembershipParams{UserID: userID, OrgID: orgID}); err == nil {
 		from = cur.Role
 	}
 	return s.db.Tx(ctx, func(q *db.Queries) error {
+		if role != domain.RoleOwner {
+			if err := keepLastOwner(ctx, q, userID, orgID); err != nil {
+				return err
+			}
+		}
 		if err := q.UpsertLocalMembership(ctx, db.UpsertLocalMembershipParams{UserID: userID, OrgID: orgID, Role: string(role), CreatedAt: domain.Millis(s.now())}); err != nil {
 			return err
 		}
@@ -469,9 +470,6 @@ func (s *Service) RemoveMembership(ctx context.Context, sc domain.Scope, userID,
 	if !sc.InstanceAdmin && (sc.OrgID != orgID || !sc.CanAdminOrg()) {
 		return domain.ErrForbidden
 	}
-	if err := s.keepLastOwner(ctx, userID, orgID); err != nil {
-		return err
-	}
 	user, err := s.db.Read().GetUser(ctx, userID)
 	if err != nil {
 		return notFoundIfNoRows(err, "user")
@@ -484,6 +482,9 @@ func (s *Service) RemoveMembership(ctx context.Context, sc domain.Scope, userID,
 		return err
 	}
 	err = s.db.Tx(ctx, func(q *db.Queries) error {
+		if err := keepLastOwner(ctx, q, userID, orgID); err != nil {
+			return err
+		}
 		n, err := q.DeleteMembership(ctx, db.DeleteMembershipParams{UserID: userID, OrgID: orgID})
 		if err != nil {
 			return err
@@ -502,13 +503,15 @@ func (s *Service) RemoveMembership(ctx context.Context, sc domain.Scope, userID,
 	return nil
 }
 
-// keepLastOwner refuses to demote or remove the only owner of an org.
-func (s *Service) keepLastOwner(ctx context.Context, userID, orgID string) error {
-	cur, err := s.db.Read().GetMembership(ctx, db.GetMembershipParams{UserID: userID, OrgID: orgID})
+// keepLastOwner refuses to demote or remove the only owner of an org. It
+// runs in the transaction of the change, so two changes cannot both count
+// the other's owner.
+func keepLastOwner(ctx context.Context, q *db.Queries, userID, orgID string) error {
+	cur, err := q.GetMembership(ctx, db.GetMembershipParams{UserID: userID, OrgID: orgID})
 	if err != nil || cur.Role != string(domain.RoleOwner) {
 		return nil // not a member, or not an owner: nothing to protect
 	}
-	members, err := s.db.Read().ListMembershipsForOrg(ctx, orgID)
+	members, err := q.ListMembershipsForOrg(ctx, orgID)
 	if err != nil {
 		return err
 	}

@@ -66,6 +66,14 @@ func TestContextsRoundTrip(t *testing.T) {
 	if !r.FromEnv || r.Server != "http://ci:8080" || r.Key != "vk_ci" {
 		t.Fatalf("resolve env: %+v", r)
 	}
+	// a context asked for by name wins over the environment
+	r, err = again.Resolve("home", func(k string) string { return env[k] })
+	if err != nil || r.FromEnv || r.Name != "home" || r.Key != "vk_x" {
+		t.Fatalf("resolve named with env set: %+v %v", r, err)
+	}
+	if _, err := again.Resolve("nope", func(k string) string { return env[k] }); err == nil {
+		t.Fatal("an unknown name must not fall back to the environment")
+	}
 	if err := again.Remove("work"); err != nil || again.Current != "home" {
 		t.Fatalf("remove: %v current=%s", err, again.Current)
 	}
@@ -79,6 +87,44 @@ func TestContextsRoundTrip(t *testing.T) {
 	t.Setenv("VINK_CONFIG", "/tmp/x.toml")
 	if ConfigPath() != "/tmp/x.toml" {
 		t.Error("VINK_CONFIG")
+	}
+}
+
+func TestWritePrivate(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "target"), filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for _, path := range []string{filepath.Join(dir, "new"), target, link} {
+		if err := os.Chmod(target, 0o644); err != nil { //nolint:gosec // G302: the open mode is the point
+			t.Fatal(err)
+		}
+		if err := WritePrivate(path, []byte("secret "+path)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "secret "+path || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, %q", path, info.Mode().Perm(), got)
+		}
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v %v", info, err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 3 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+	if err := WritePrivate(os.DevNull, []byte("x")); err != nil {
+		t.Errorf("a device: %v", err)
+	}
+	if err := WritePrivate(filepath.Join(dir, "none", "x"), []byte("x")); err == nil {
+		t.Error("a missing directory must fail")
 	}
 }
 
@@ -241,7 +287,44 @@ func TestPrinter(t *testing.T) {
 	if !strings.Contains(cp.State("late"), "◐ late") {
 		t.Error("coloured state keeps the word and glyph")
 	}
+	// colour codes take no room: a coloured table is the plain one, painted
+	rows := func(p *Printer) [][]string {
+		return [][]string{{"a", p.State("up"), "1h", ""}, {"bb", p.State("paused"), "-", "é"}, {"c", "plain", "2 min", "x"}}
+	}
+	header := []string{"SLUG", "STATE", "SINCE", "TAGS"}
+	buf.Reset()
+	p.Table(header, rows(p))
+	plain := buf.String()
+	if want := "SLUG  STATE     SINCE  TAGS\na     ● up      1h     \nbb    ‖ paused  -      é\nc     plain     2 min  x\n"; plain != want {
+		t.Errorf("plain table:\n%swant\n%s", plain, want)
+	}
+	buf.Reset()
+	cp.Table(header, rows(cp))
+	if got := colorCodes.ReplaceAllString(buf.String(), ""); got != plain || !strings.Contains(buf.String(), "\x1b[") {
+		t.Errorf("coloured table: %q, plain %q", buf.String(), plain)
+	}
 	if p.State("weird") != "? weird" {
 		t.Error("unknown state")
+	}
+}
+
+// A contexts file that others could read is private after the next save.
+func TestSaveMakesTheContextsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, nil, 0o644); err != nil { //nolint:gosec // G306: the open mode is the point
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Add("home", Context{Server: "https://vink.example", Key: "vk_x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, %v", info.Mode(), err)
 	}
 }

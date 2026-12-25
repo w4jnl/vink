@@ -14,6 +14,56 @@ updates this file first. Dates are the tag dates.
   leaves past incidents out. The old name still works and prints a notice.
 - **Security.** Built with Go 1.27.5, which fixes two vulnerabilities in `net/http`, and go-jose
   4.1.9, which fixes three in the parsing of OpenID Connect keys and tokens.
+- **Security: replace a copied `secret.key`.** The repository carried a development `secret.key`
+  up to 0.4.0. If your instance uses that file, for example because you ran `vink serve` in a
+  clone, treat it as public: make a new key and enter channel secrets and two-factor again.
+- **Security: sign-in and requests.** Sign-in codes sent in parallel no longer get past the limit
+  of five. Behind a proxy sign-in, a change that another site triggers is refused, and the API no
+  longer reads the proxy's identity headers. `auth.local.totp = "required"` holds on the API too.
+  The client address is right when a proxy adds its own `X-Forwarded-For` line. The request log
+  masks ping keys and one-time links. A key revoked on the host stops at once.
+- **Security: what others can see and claim.** Viewers and read-only keys see a check's headers,
+  body and TCP `send` masked. A status page can no longer claim vink's own host name, and tries at
+  its password are limited. `allow_private_targets = false` now works behind a proxy; vink must be
+  able to resolve the target itself.
+- **Alerts keep flowing.** Fifty alerts waiting on a channel that failed could stop every alert of
+  the instance; that is fixed. Channels are sent to side by side, so a slow one delays only itself.
+- **Alertmanager** no longer reports a recovery after five minutes while the monitor is still down,
+  and the recovery now resolves the alert.
+- **Checks.** A target that hangs no longer delays the other checks. A `Host` header on an HTTP
+  check is used. ICMP works with `CAP_NET_RAW` alone. When runs overlap, `max_runtime` still covers
+  the one that is left.
+- **Status pages on their own host** work when vink lives under a path, password form included.
+- **API.** `PATCH /monitors/{slug}` replaces each field it names as a whole and answers 400 to an
+  unknown one. `GET /incidents` has a cursor.
+- **Metrics (breaking).** `vink_pings_total` and `vink_checks_total` have an `org` label.
+- **`vink run` starts the job when vink is down**, also when it has to look up the ping key first.
+  Pings through a context work again after the ping key was rotated.
+- **New commands.** `vink admin org set` (name and quotas), `org rm`, `user disable` and
+  `user enable`. `vink ctx add --key-stdin` keeps the key out of the shell history. Shell
+  completion works with org and admin keys.
+- **CLI fixes.** `--context` wins over `VINK_SERVER` and `VINK_KEY`. A mistyped subcommand exits 1.
+  `vink ls --json` lists every monitor, not only the first 200. `vink check` waits for a slow
+  target, and its result is kept if you interrupt it; past 45 seconds the API answers 202 and the
+  check goes on. Tables line up in colour. Files with secrets that the CLI writes, its contexts
+  file included, are readable by their owner alone. `logs --follow` survives a short outage and
+  prints JSON with `--json`. `--quiet` silences the tables of every read command. An API rate limit
+  exits with code 2.
+- **Apply files.** A `${VAR}` made of digits, or with `: ` or ` #` in it, arrives unchanged, and
+  `$${VAR}` is a literal `${VAR}`. **Breaking:** a variable is one value, so it can no longer hold
+  a list or a block of YAML.
+- **`vink ctx ls --json` (breaking)** uses snake_case names like every other `--json`.
+- **The monitor form keeps your settings.** A save no longer drops what the form does not show,
+  such as an HTTP body, and a TCP check's send text keeps its line ends. Switching "Match the body"
+  or "Run from" keeps what you typed. The form no longer offers OnCalendar, which vink could not
+  save.
+- **Web: nothing gets lost.** When your session ends or the connection drops, vink says so and keeps
+  the form. A refresh no longer closes the observation you read, moves the focus or resets the
+  Incidents filters, and counts, chips, badge and favicon follow the list. Search works from every
+  page, Copy works over plain HTTP, and a double-click no longer confirms a delete.
+- **Web: easier to use by keyboard, screen reader and phone.** Focus follows the drawer and goes to
+  the first wrong field, list rows name their state, tab titles name the page, and the user menu
+  fits a phone. Unknown addresses show vink's own "Not found" page.
 
 ## 0.4.0 (2026-12-10)
 

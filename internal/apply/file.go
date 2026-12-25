@@ -10,10 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -379,30 +378,6 @@ func (d *Diff) Changes() int {
 	return len(d.Created) + len(d.Updated) + len(d.Recreated) + len(d.Deleted)
 }
 
-var varRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-
-// Expand replaces ${VAR} from lookup. An unset variable is an error, so
-// a missing token never lands in the server as an empty string.
-func Expand(data []byte, lookup func(string) (string, bool)) ([]byte, error) {
-	var missing []string
-	out := varRe.ReplaceAllFunc(data, func(m []byte) []byte {
-		name := string(varRe.FindSubmatch(m)[1])
-		v, ok := lookup(name)
-		if !ok {
-			missing = append(missing, name)
-			return m
-		}
-		return []byte(v)
-	})
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("environment variable%s not set: %s", plural(len(missing)), strings.Join(missing, ", "))
-	}
-	return out, nil
-}
-
-// ExpandEnv expands from the process environment.
-func ExpandEnv(data []byte) ([]byte, error) { return Expand(data, os.LookupEnv) }
-
 func plural(n int) string {
 	if n == 1 {
 		return ""
@@ -428,18 +403,19 @@ func Decode(data []byte) (any, error) {
 	return out, nil
 }
 
+var printer = message.NewPrinter(language.English)
+
+// The two shapes of the document, compiled on first use. Two requests may
+// be the first at once.
 var (
-	compiled = map[string]*jsonschema.Schema{}
-	printer  = message.NewPrinter(language.English)
+	projectSchema = sync.OnceValues(func() (*jsonschema.Schema, error) { return compileSchema("project_file") })
+	orgSchema     = sync.OnceValues(func() (*jsonschema.Schema, error) { return compileSchema("org_file") })
 )
 
-// schema compiles one branch of the document schema: project_file or
+// compileSchema compiles one branch of the document schema: project_file or
 // org_file. Validating the branch the document asks for keeps the
 // errors about that shape alone.
-func schema(branch string) (*jsonschema.Schema, error) {
-	if sch, ok := compiled[branch]; ok {
-		return sch, nil
-	}
+func compileSchema(branch string) (*jsonschema.Schema, error) {
 	var doc any
 	if err := json.Unmarshal(schemaJSON, &doc); err != nil {
 		return nil, err
@@ -448,12 +424,7 @@ func schema(branch string) (*jsonschema.Schema, error) {
 	if err := c.AddResource("apply-schema.json", doc); err != nil {
 		return nil, err
 	}
-	sch, err := c.Compile("apply-schema.json#/$defs/" + branch)
-	if err != nil {
-		return nil, err
-	}
-	compiled[branch] = sch
-	return sch, nil
+	return c.Compile("apply-schema.json#/$defs/" + branch)
 }
 
 // IsOrgDocument reports whether a decoded document is an org file: it
@@ -469,11 +440,11 @@ func IsOrgDocument(doc any) bool {
 
 // Validate checks a decoded document against the schema of its shape.
 func Validate(doc any) error {
-	branch := "project_file"
+	schema := projectSchema
 	if IsOrgDocument(doc) {
-		branch = "org_file"
+		schema = orgSchema
 	}
-	sch, err := schema(branch)
+	sch, err := schema()
 	if err != nil {
 		return err
 	}

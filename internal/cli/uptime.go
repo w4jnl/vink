@@ -13,7 +13,7 @@ import (
 var barGlyphs = map[string]string{"up": "━", "late": "▄", "down": "█", "none": "·"}
 
 var barColors = map[string]*color.Color{
-	"up":   color.RGB(0x4E, 0x8F, 0x62), // the calm green of the web track
+	"up":   rgb(0x4E, 0x8F, 0x62), // the calm green of the web track
 	"late": stateColors["late"],
 	"down": stateColors["down"],
 	"none": stateColors["paused"],

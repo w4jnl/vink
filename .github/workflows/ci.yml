@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # weekly: a new advisory shows up without a push
 
 permissions:
   contents: read
@@ -47,6 +49,18 @@ jobs:
 
       - name: tenancy gate
         run: scripts/check-tenancy.sh
+
+      - name: egress gate
+        run: scripts/check-egress.sh
+
+      - name: no instance keys or databases in the repo
+        run: |
+          tracked="$(git ls-files | grep -E '(^|/)secret\.key$|\.(db|db-wal|db-shm)$' || true)"
+          if [ -n "$tracked" ]; then
+            echo "These files must not be tracked:"
+            echo "$tracked"
+            exit 1
+          fi
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

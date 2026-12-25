@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/w4jnl/vink/internal/auth"
 	"github.com/w4jnl/vink/internal/checks"
+	"github.com/w4jnl/vink/internal/cli"
 	"github.com/w4jnl/vink/internal/config"
 	"github.com/w4jnl/vink/internal/db/dbtest"
 	"github.com/w4jnl/vink/internal/domain"
@@ -123,8 +126,108 @@ func TestCLIContexts(t *testing.T) {
 		t.Fatal("ctx rm")
 	}
 	out, _, _ = e.run("", "ctx", "ls", "--json")
-	if !strings.Contains(out, `"Name":"test"`) || strings.Contains(out, "other") {
+	if !strings.Contains(out, `"name":"test"`) || strings.Contains(out, "other") {
 		t.Errorf("ctx ls --json: %s", out)
+	}
+}
+
+// TestCtxAddKeyStdin: the key can come from stdin, and only one way.
+func TestCtxAddKeyStdin(t *testing.T) {
+	e := newCLIEnv(t)
+	add := []string{"ctx", "add", "piped", "--server", e.srv.URL}
+	if out, errs, code := e.run(e.rwKey+"\n", append(add, "--key-stdin")...); code != 0 || !strings.Contains(out, "project key for homelab/prod") {
+		t.Fatalf("--key-stdin: %d %q %s", code, out, errs)
+	}
+	if cfg, err := cli.LoadConfig(cli.ConfigPath()); err != nil || cfg.Contexts["piped"].Key != e.rwKey {
+		t.Fatalf("saved: %+v %v", cfg, err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"empty stdin", []string{"--key-stdin"}, "empty key on stdin"},
+		{"both", []string{"--key-stdin", "--key", "vk_x"}, "none of the others can be"},
+		{"neither", nil, "at least one of the flags in the group [key key-stdin] is required"},
+	} {
+		if _, errs, code := e.run("", append(add, tc.args...)...); code != 1 || !strings.Contains(errs, tc.want) {
+			t.Errorf("%s: %d %q", tc.name, code, errs)
+		}
+	}
+}
+
+// TestQuietReadCommands: --quiet silences the tables of every read
+// command, and leaves --json alone.
+func TestQuietReadCommands(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("job")
+	if _, errs, code := e.run("", "ping", "job"); code != 0 {
+		t.Fatal(errs)
+	}
+	for _, args := range [][]string{{"ls"}, {"get", "job"}, {"logs", "job"}, {"projects"}, {"pages"}, {"status"}, {"uptime"}} {
+		if out, errs, code := e.run("", append(args, "--quiet")...); code != 0 || out != "" {
+			t.Errorf("%v --quiet: %d %q %s", args, code, out, errs)
+		}
+		if out, errs, code := e.run("", append(args, "--quiet", "--json")...); code != 0 || !json.Valid([]byte(out)) {
+			t.Errorf("%v --quiet --json: %d %q %s", args, code, out, errs)
+		}
+	}
+}
+
+// TestLogsFollowJSON: one observation per line, oldest first.
+func TestLogsFollowJSON(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("job")
+	for _, msg := range []string{"one", "two"} {
+		if _, errs, code := e.run("", "ping", "job", "--msg", msg); code != 0 {
+			t.Fatal(errs)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	var out, errb bytes.Buffer
+	if code := run(ctx, []string{"logs", "job", "--follow", "--json"}, strings.NewReader(""), &out, &errb); code != 0 {
+		t.Fatalf("%d %s", code, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"msg":"one"`) || !strings.Contains(lines[1], `"msg":"two"`) {
+		t.Fatalf("lines: %q", lines)
+	}
+	for _, l := range lines {
+		if !json.Valid([]byte(l)) || !strings.Contains(l, `"remote_addr"`) {
+			t.Errorf("not the API's observation: %s", l)
+		}
+	}
+}
+
+// TestFollowLogsSurvivesAnOutage: failed polls are noted once and tried
+// again from the last observation seen; a user error ends it.
+func TestFollowLogsSurvivesAnOutage(t *testing.T) {
+	at := time.Date(2026, 12, 25, 3, 0, 0, 0, time.UTC)
+	obs := func(d time.Duration) []loggedObservation {
+		return []loggedObservation{{observation: observation{At: at.Add(d)}}}
+	}
+	gone := cli.UserError("Not found")
+	var since []time.Time
+	var shown, notes int
+	err := followLogs(context.Background(), time.Millisecond, at, func(from time.Time) ([]loggedObservation, error) {
+		since = append(since, from)
+		switch len(since) {
+		case 1:
+			return obs(time.Second), nil
+		case 2, 3, 5:
+			return nil, cli.ServerError(errors.New("refused"))
+		case 4:
+			return obs(time.Minute), nil
+		}
+		return nil, gone
+	}, func([]loggedObservation) { shown++ }, func(string) { notes++ })
+	if !errors.Is(err, gone) || shown != 2 || notes != 2 {
+		t.Fatalf("err %v, shown %d, notes %d", err, shown, notes)
+	}
+	if !since[3].Equal(at.Add(time.Second)) || !since[5].Equal(at.Add(time.Minute)) {
+		t.Errorf("polled from %v", since)
 	}
 }
 
@@ -172,6 +275,49 @@ func TestCLIMonitorsFlow(t *testing.T) {
 	out, _, code = e.run("", "version", "--check-server")
 	if code != 0 || !strings.Contains(out, "server dev (matches)") {
 		t.Fatalf("version --check-server: %d %s", code, out)
+	}
+}
+
+// TestCLIColorAlways: --color always colours a pipe too, --color never
+// and the default do not.
+func TestCLIColorAlways(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("nightly")
+	for flag, want := range map[string]bool{"always": true, "never": false, "auto": false} {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"ls", "--color", flag}, strings.NewReader(""), &out, &errb); code != 0 {
+			t.Fatalf("--color %s: %d %s", flag, code, errb.String())
+		}
+		if got := strings.Contains(out.String(), "\x1b["); got != want {
+			t.Errorf("--color %s: coloured %v, want %v: %q", flag, got, want, out.String())
+		}
+	}
+}
+
+// TestCLIListJSONMergesPages: the API gives 200 monitors a page at most;
+// --json holds every one, as the table does.
+func TestCLIListJSONMergesPages(t *testing.T) {
+	e := newCLIEnv(t)
+	const n = 205
+	for i := range n {
+		e.monitor(fmt.Sprintf("m-%03d", i))
+	}
+	if out, errs, code := e.run("", "ls"); code != 0 || strings.Count(out, "\n") != n+1 {
+		t.Fatalf("ls: %d, %d lines %s", code, strings.Count(out, "\n"), errs)
+	}
+	out, errs, code := e.run("", "ls", "--json")
+	var page struct {
+		Items      []map[string]any `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
+	}
+	if err := json.Unmarshal([]byte(out), &page); err != nil || code != 0 {
+		t.Fatalf("ls --json: %d %v %s", code, err, errs)
+	}
+	if len(page.Items) != n || page.NextCursor != nil || !strings.Contains(out, `"next_cursor":null`) {
+		t.Fatalf("%d items, next_cursor %v", len(page.Items), page.NextCursor)
+	}
+	if page.Items[0]["slug"] != "m-000" || page.Items[n-1]["slug"] != "m-204" || page.Items[n-1]["ping_url"] == nil {
+		t.Errorf("first %v, last %v", page.Items[0]["slug"], page.Items[n-1])
 	}
 }
 
@@ -433,6 +579,40 @@ func TestCheckCommand(t *testing.T) {
 	}
 }
 
+// TestCheckWaitsLongerThanOtherCommands: a check with retries takes up to
+// 40 s by default, past the client's usual ten; and one still running when
+// the server answers is said to be.
+func TestCheckWaitsLongerThanOtherCommands(t *testing.T) {
+	e := newCLIEnv(t)
+	if checkTimeout <= 60*time.Second {
+		t.Fatalf("checkTimeout %v: the server may take a minute", checkTimeout)
+	}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/monitors/web/check" {
+			t.Errorf("asked %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"slug":"web","state":"up"}`))
+	}))
+	defer slow.Close()
+	t.Setenv("VINK_SERVER", slow.URL)
+	if out, errs, code := e.run("", "check", "web"); code != 0 || out != "checking web: still running; vink get web shows the result\n" {
+		t.Fatalf("accepted: %d %q %s", code, out, errs)
+	}
+	if testing.Short() {
+		return
+	}
+	hangs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(10500 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"slug":"web","state":"down"}`))
+	}))
+	defer hangs.Close()
+	t.Setenv("VINK_SERVER", hangs.URL)
+	if out, errs, code := e.run("", "check", "web"); code != 0 || out != "checked web: down\n" {
+		t.Fatalf("after ten seconds: %d %q %s", code, out, errs)
+	}
+}
+
 func TestApplyAndExport(t *testing.T) {
 	e := newCLIEnv(t)
 	dir := t.TempDir()
@@ -460,6 +640,18 @@ func TestApplyAndExport(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "0 created, 0 updated, 0 recreated, 0 deleted, 3 unchanged") {
 		t.Fatalf("second apply: %d %s", code, out)
 	}
+	// a token of digits, or with YAML in it, arrives as it is
+	token := filepath.Join(dir, "token.yaml")
+	_ = os.WriteFile(token, []byte("version: 1\nchannels:\n  - {name: phone, kind: ntfy, url: https://ntfy.example.com, topic: vink, token: ${NTFY_TOKEN}}\n"), 0o600)
+	for _, value := range []string{"12345678", "a: b #c"} {
+		t.Setenv("NTFY_TOKEN", value)
+		if _, errs, code := e.run("", "apply", "-f", token); code != 0 {
+			t.Fatalf("token %q: %d %s", value, code, errs)
+		}
+		if out, _, _ := e.run("", "export", "--secrets"); !strings.Contains(out, "token: '"+value+"'") && !strings.Contains(out, `token: "`+value+`"`) {
+			t.Errorf("token %q exported as:\n%s", value, out)
+		}
+	}
 	bad := filepath.Join(dir, "bad.yaml")
 	_ = os.WriteFile(bad, []byte("version: 1\nmonitors:\n  - {slug: x, grace_period: 5m}\n"), 0o600)
 	if _, errs, code := e.run("", "apply", "-f", bad); code != 1 || !strings.Contains(errs, "grace_period") {
@@ -483,6 +675,45 @@ func TestApplyAndExport(t *testing.T) {
 	}
 	if _, errs, code := e.run("", "export", "--secrets"); code != 1 || !strings.Contains(errs, "Forbidden") {
 		t.Fatalf("ro export with secrets: %d %s", code, errs)
+	}
+}
+
+// TestSecretsReplaceAnOpenFile: export --secrets and import -o, which
+// write secrets, leave a file only its owner reads, also over one that
+// others could read.
+func TestSecretsReplaceAnOpenFile(t *testing.T) {
+	e := newCLIEnv(t)
+	dir := t.TempDir()
+	kuma := filepath.Join(dir, "kuma.json")
+	if err := os.WriteFile(kuma, []byte(`{"version":"1.23.3","notificationList":[],"monitorList":[{"id":1,"name":"Home page","type":"http","url":"https://example.com/"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		mode os.FileMode
+	}{
+		{[]string{"export", "--secrets"}, 0o600},
+		{[]string{"import", "kuma", "-f", kuma}, 0o600},
+		{[]string{"export"}, 0o644},
+	} {
+		path := filepath.Join(dir, "vink.yaml")
+		if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // G302: the open mode is the point
+			t.Fatal(err)
+		}
+		if _, errs, code := e.run("", append(tc.args, "-o", path)...); code != 0 {
+			t.Fatalf("%v: %d %s", tc.args, code, errs)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := os.ReadFile(path)
+		if info.Mode().Perm() != tc.mode || !strings.HasPrefix(string(text), "version: 1") {
+			t.Errorf("%v: mode %v, want %v: %s", tc.args, info.Mode().Perm(), tc.mode, text)
+		}
 	}
 }
 

@@ -33,11 +33,17 @@ type Pool struct {
 	Batch int
 	// Backoff is how long a monitor whose run errored is left alone.
 	Backoff time.Duration
-	// OnLag, when set, receives how far behind each pass ran (zero when on time).
+	// OnLag, when set, receives how long the oldest due check has waited
+	// for a worker (zero when none waits).
 	OnLag func(time.Duration)
+
+	sem  chan struct{}
+	wg   sync.WaitGroup
+	wake chan struct{}
 
 	mu       sync.Mutex
 	inflight map[string]bool
+	queued   map[string]time.Time // claimed, waiting for a worker
 	locks    map[string]*sync.Mutex
 	retryAt  map[string]time.Time
 	lastTick atomic.Int64
@@ -53,7 +59,8 @@ func NewPool(runner CheckRunner, workers int, bus *Bus, log *slog.Logger, now fu
 	}
 	return &Pool{
 		runner: runner, bus: bus, log: log, now: now, Workers: workers, MaxSleep: 30 * time.Second, Batch: 200, Backoff: 30 * time.Second,
-		inflight: map[string]bool{}, locks: map[string]*sync.Mutex{}, retryAt: map[string]time.Time{},
+		sem: make(chan struct{}, workers), wake: make(chan struct{}, 1),
+		inflight: map[string]bool{}, queued: map[string]time.Time{}, locks: map[string]*sync.Mutex{}, retryAt: map[string]time.Time{},
 	}
 }
 
@@ -85,13 +92,39 @@ func (p *Pool) claim(id string, now time.Time) bool {
 		return false
 	}
 	p.inflight[id] = true
+	p.queued[id] = now
 	return true
+}
+
+func (p *Pool) started(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.queued, id)
+}
+
+// skipped is how many due monitors a pass may see and leave alone; the
+// batch grows by it, so they never crowd out the others.
+func (p *Pool) skipped() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.inflight) + len(p.retryAt)
+}
+
+func (p *Pool) lag(now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	lag := time.Duration(0)
+	for _, at := range p.queued {
+		lag = max(lag, now.Sub(at))
+	}
+	return lag
 }
 
 func (p *Pool) release(id string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.inflight, id)
+	delete(p.queued, id)
 	if err != nil {
 		p.retryAt[id] = p.now().Add(p.Backoff)
 	} else {
@@ -112,61 +145,74 @@ func (p *Pool) CheckNow(ctx context.Context, id string) error {
 	return p.run(ctx, id)
 }
 
-// RunOnce claims every due monitor and runs them on the workers, then
-// waits for them. Tests and the loop use it.
+// RunOnce starts every due monitor and waits for them. Tests use it; Run
+// does not wait.
 func (p *Pool) RunOnce(ctx context.Context) (int, error) {
+	n, err := p.start(ctx)
+	p.wg.Wait()
+	return n, err
+}
+
+// start claims every due monitor and hands it to the workers.
+func (p *Pool) start(ctx context.Context) (int, error) {
 	now := p.now()
 	p.lastTick.Store(now.UnixMilli())
-	ids, err := p.runner.ListDueChecks(ctx, now, p.Batch)
+	ids, err := p.runner.ListDueChecks(ctx, now, p.Batch+p.skipped())
 	if err != nil {
 		return 0, err
 	}
-	var claimed []string
+	n := 0
 	for _, id := range ids {
-		if p.claim(id, now) {
-			claimed = append(claimed, id)
-		}
-	}
-	sem := make(chan struct{}, p.Workers)
-	var wg sync.WaitGroup
-	for _, id := range claimed {
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			p.release(id, nil)
+		if !p.claim(id, now) {
 			continue
 		}
-		wg.Add(1)
-		go func(id string) {
-			defer wg.Done()
-			defer func() { <-sem }()
+		n++
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			select {
+			case p.sem <- struct{}{}:
+			case <-ctx.Done():
+				p.release(id, nil)
+				return
+			}
+			defer func() { <-p.sem }()
+			p.started(id)
 			err := p.run(ctx, id)
 			if err != nil && ctx.Err() == nil {
 				p.log.Error("check failed", "monitor_id", id, "err", err)
 			}
 			p.release(id, err)
-		}(id)
+			select {
+			case p.wake <- struct{}{}:
+			default:
+			}
+		}()
 	}
-	wg.Wait()
-	return len(claimed), nil
+	return n, nil
 }
 
-// Run loops until ctx is done: run what is due, sleep until the next due
-// time, a bus event or MaxSleep.
+// Run loops until ctx is done: start what is due, sleep until the next due
+// time, a finished check, a bus event or MaxSleep. It never waits for a
+// check, so a target that hangs delays only its own monitor.
 func (p *Pool) Run(ctx context.Context) error {
+	defer p.wg.Wait()
 	events, cancel := p.bus.Subscribe()
 	defer cancel()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
-		n, err := p.RunOnce(ctx)
+		n, err := p.start(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
 			p.log.Error("check pass failed", "err", err)
 		} else if n > 0 {
-			p.log.Debug("check pass", "ran", n)
+			p.log.Debug("check pass", "started", n)
+		}
+		if p.OnLag != nil {
+			p.OnLag(p.lag(p.now()))
 		}
 		sleep := p.MaxSleep
 		if next, ok, err := p.runner.NextCheckDueAt(ctx); ctx.Err() != nil {
@@ -175,15 +221,8 @@ func (p *Pool) Run(ctx context.Context) error {
 			p.log.Error("check next due", "err", err)
 		} else if ok {
 			until := next.Sub(p.now())
-			if p.OnLag != nil {
-				lag := -until
-				if lag < 0 {
-					lag = 0
-				}
-				p.OnLag(lag)
-			}
 			if until < time.Second {
-				// Due but backing off or just finished: look again soon.
+				// Due but running or backing off: look again soon.
 				until = time.Second
 			}
 			if until < sleep {
@@ -204,6 +243,7 @@ func (p *Pool) Run(ctx context.Context) error {
 			for len(events) > 0 {
 				<-events
 			}
+		case <-p.wake:
 		case <-timer.C:
 		}
 	}

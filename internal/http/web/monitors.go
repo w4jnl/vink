@@ -496,10 +496,14 @@ type eventRow struct{ State, Ago, Abs, Text string }
 func (h *Web) drawerData(c *reqCtx, m *domain.Monitor) (*drawerData, error) {
 	ctx := c.r.Context()
 	loc := h.location(c, m)
+	shown := m
+	if !c.scope.CanEdit() {
+		shown = m.Redacted()
+	}
 	d := &drawerData{
 		Path: c.projectPath() + "/m/" + m.Slug, ProjectPath: c.projectPath(), CSRF: c.csrf(), Name: m.Name, Slug: m.Slug,
 		Badge: ui.StateBadgeProps{State: string(m.State), Pill: true}, Tags: m.Tags, Paused: m.Paused, PingBase: h.pingBase(), PingKey: h.pingKeyFor(c),
-		YAML: domain.MonitorYAML(m),
+		YAML: domain.MonitorYAML(shown),
 	}
 	if m.State != domain.StateNew {
 		d.Badge.Since = view.For(m.StateSince, c.now)

@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/w4jnl/vink/internal/audit"
 	"github.com/w4jnl/vink/internal/auth"
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/http/middleware"
 	"github.com/w4jnl/vink/internal/http/web/ui"
+	"github.com/w4jnl/vink/internal/ratelimit"
 	"github.com/w4jnl/vink/internal/service"
 	"github.com/w4jnl/vink/internal/version"
 )
@@ -34,6 +36,10 @@ type Web struct {
 	smtpFrom string
 	// facts feeds the instance admin's Server tab.
 	facts func(ctx context.Context) ServerFacts
+	// unlocks limits tries at a status page's password, by address and page;
+	// unlocking bounds how many are checked at once.
+	unlocks   *ratelimit.Limiter
+	unlocking chan struct{}
 }
 
 // New builds the UI handlers.
@@ -46,7 +52,7 @@ func New(svc *service.Service, authn *auth.Authenticator, log *slog.Logger) (*We
 	if err != nil {
 		return nil, err
 	}
-	return &Web{svc: svc, authn: authn, log: log, static: static, tmpl: tmpl, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &Web{svc: svc, authn: authn, log: log, static: static, tmpl: tmpl, now: func() time.Time { return time.Now().UTC() }, unlocks: ratelimit.New(10, 10), unlocking: make(chan struct{}, 2)}, nil
 }
 
 // SetClock replaces the clock, for tests.
@@ -280,7 +286,7 @@ func (h *Web) user(fn handlerFn) http.Handler {
 		}
 		// auth.local.totp = "required": a local account without two-factor
 		// sets it up before anything else
-		if h.authn.TOTPRequired() && c.principal.Session != nil && c.principal.User.Source == "local" && !c.principal.User.TOTPOn() &&
+		if h.authn.NeedsTOTPSetup(c.principal) &&
 			!strings.HasPrefix(c.r.URL.Path, "/account") && c.r.URL.Path != "/logout" {
 			http.Redirect(c.w, c.r, c.href("/account?setup=1"), http.StatusSeeOther)
 			return nil
@@ -369,7 +375,7 @@ func (h *Web) fail(c *reqCtx, err error) {
 		_ = h.authPage(c, http.StatusUnauthorized, authPage{Heading: "Sign in", Lead: "Sign in to continue.", Actions: []ui.ButtonProps{{Label: "Sign in", Variant: "primary", Href: c.loginPath()}}})
 	default:
 		reqID := middleware.GetRequestID(c.r.Context())
-		h.log.Error("ui error", "err", err, "path", c.r.URL.Path, "req_id", reqID)
+		h.log.Error("ui error", "err", err, "path", middleware.LogPath(c.r.URL.Path), "req_id", reqID)
 		_ = h.authPage(c, http.StatusInternalServerError, authPage{
 			Heading: "Something broke", Lead: "The request failed inside vink. The server log has the reason.",
 			KV:      []kv{{"status", "500"}, {"request", reqID}, {"time", c.now.Format("2006-01-02 15:04:05 MST")}},
@@ -709,7 +715,7 @@ func (c *reqCtx) safeNext(s string) string {
 			s = strings.TrimPrefix(s, prefix)
 		}
 	}
-	if s == "" || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.Contains(s, "\\") {
+	if s == "" || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.Contains(s, "\\") || strings.ContainsFunc(s, unicode.IsControl) {
 		return c.href("/")
 	}
 	return c.href(s)

@@ -27,3 +27,7 @@ SELECT * FROM api_keys WHERE org_id = ? AND project_id IS NULL AND revoked_at IS
 -- name: RevokeOrgAPIKey :execrows
 -- tenancy: org (org keys have no project)
 UPDATE api_keys SET revoked_at = ? WHERE org_id = ? AND project_id IS NULL AND id = ? AND revoked_at IS NULL;
+
+-- name: GetAPIKeyRevokedAt :one
+-- tenancy: root (re-checks a cached key on every use)
+SELECT revoked_at FROM api_keys WHERE id = ?;

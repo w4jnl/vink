@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"time"
@@ -21,11 +23,11 @@ type clientFlags struct {
 }
 
 func (f *clientFlags) add(cmd *cobra.Command, readCommand bool) {
-	cmd.Flags().StringVar(&f.context, "context", "", "context name (default: the current one)")
+	cmd.Flags().StringVar(&f.context, "context", "", "context name (default: VINK_SERVER with VINK_KEY, else the current one)")
 	if readCommand {
 		cmd.Flags().BoolVar(&f.asJSON, "json", false, "print the API payload unchanged")
 	}
-	cmd.Flags().BoolVar(&f.quiet, "quiet", false, "print nothing on success")
+	cmd.Flags().BoolVar(&f.quiet, "quiet", false, "print nothing on success (--json still prints)")
 }
 
 // connect resolves the context and builds a client and a printer.
@@ -52,12 +54,13 @@ type pageOf[T any] struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
-// listAll follows next_cursor until the end and returns every item plus
-// the raw first page for --json.
+// listAll follows next_cursor until the end and returns every item, plus
+// for --json the payload: a single page as it came, several as one page
+// holding all their items.
 func listAll[T any](ctx context.Context, c *cli.Client, path string) ([]T, []byte, error) {
 	var (
 		all    []T
-		first  []byte
+		items  []json.RawMessage
 		cursor string
 	)
 	for {
@@ -74,12 +77,24 @@ func listAll[T any](ctx context.Context, c *cli.Client, path string) ([]T, []byt
 		if err != nil {
 			return nil, nil, err
 		}
-		if first == nil {
-			first = raw
-		}
 		all = append(all, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			return all, first, nil
+		last := page.NextCursor == nil || *page.NextCursor == ""
+		if last && cursor == "" {
+			return all, raw, nil
+		}
+		var rest pageOf[json.RawMessage]
+		if err := json.Unmarshal(raw, &rest); err != nil {
+			return nil, nil, cli.ServerError(err)
+		}
+		items = append(items, rest.Items...)
+		if last {
+			var merged bytes.Buffer
+			enc := json.NewEncoder(&merged)
+			enc.SetEscapeHTML(false)
+			if err := enc.Encode(pageOf[json.RawMessage]{Items: items}); err != nil {
+				return nil, nil, err
+			}
+			return all, merged.Bytes(), nil
 		}
 		cursor = *page.NextCursor
 	}

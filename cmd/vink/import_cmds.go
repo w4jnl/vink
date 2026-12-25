@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -57,10 +56,12 @@ func newImportSourceCmd(g *globals, name, short string, convert func([]byte) (*i
 					_, err := cmd.OutOrStdout().Write(yaml)
 					return err
 				}
-				if err := os.WriteFile(out, yaml, 0o600); err != nil {
+				if err := cli.WritePrivate(out, yaml); err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d monitors, %d channels\n", out, len(res.File.Monitors), len(res.File.Channels))
+				if !f.quiet {
+					fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d monitors, %d channels\n", out, len(res.File.Monitors), len(res.File.Channels))
+				}
 				return nil
 			}
 			parsed, err := apply.Parse(yaml, true)

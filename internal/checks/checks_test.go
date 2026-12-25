@@ -464,3 +464,13 @@ func TestJSONPath(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPHostHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "site "+r.Host) })) //nolint:gosec // G705: a test server
+	defer srv.Close()
+	r := newReg(t, Options{})
+	res := r.Attempt(context.Background(), domain.KindHTTP, httpSpec(domain.HTTPCheck{URL: srv.URL, Headers: map[string]string{"host": "app.example"}, ExpectBody: &domain.ExpectBody{Contains: "site app.example"}}, "2s"))
+	if !res.OK {
+		t.Fatalf("the Host header must reach the server: %+v", res)
+	}
+}

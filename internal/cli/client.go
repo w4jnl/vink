@@ -60,18 +60,25 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 
 // DoRaw is Do returning the response body as well.
 func (c *Client) DoRaw(ctx context.Context, method, path string, in, out any) ([]byte, error) {
+	raw, _, err := c.DoStatus(ctx, method, path, in, out)
+	return raw, err
+}
+
+// DoStatus is DoRaw returning the response's status as well, 0 when there
+// was no response.
+func (c *Client) DoStatus(ctx context.Context, method, path string, in, out any) ([]byte, int, error) {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		body = bytes.NewReader(raw)
 	}
 	url := c.Server + "/api/v1" + path
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
-		return nil, UserError("bad request: %v", err)
+		return nil, 0, UserError("bad request: %v", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Accept", "application/json")
@@ -84,35 +91,32 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, in, out any) ([
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, ServerError(fmt.Errorf("%s: %w", c.Server, err))
+		return nil, 0, ServerError(fmt.Errorf("%s: %w", c.Server, err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil, ServerError(err)
+		return nil, resp.StatusCode, ServerError(err)
 	}
 	if c.Debug {
 		fmt.Fprintf(c.Log, "< %s (%d bytes)\n", resp.Status, len(raw))
 	}
 	if resp.StatusCode >= 400 {
-		var p Problem
-		if json.Unmarshal(raw, &p) == nil && p.Title != "" {
-			code := ExitUser
-			if resp.StatusCode >= 500 {
-				code = ExitServer
-			}
-			return raw, &ExitError{Code: code, Err: &p}
-		}
 		code := ExitUser
-		if resp.StatusCode >= 500 {
+		// a rate limit passes by itself, as for pings (PingError)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
 			code = ExitServer
 		}
-		return raw, &ExitError{Code: code, Err: fmt.Errorf("%s returned %s", url, resp.Status)}
+		var p Problem
+		if json.Unmarshal(raw, &p) == nil && p.Title != "" {
+			return raw, resp.StatusCode, &ExitError{Code: code, Err: &p}
+		}
+		return raw, resp.StatusCode, &ExitError{Code: code, Err: fmt.Errorf("%s returned %s", url, resp.Status)}
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return raw, ServerError(fmt.Errorf("decode response from %s: %w", url, err))
+			return raw, resp.StatusCode, ServerError(fmt.Errorf("decode response from %s: %w", url, err))
 		}
 	}
-	return raw, nil
+	return raw, resp.StatusCode, nil
 }

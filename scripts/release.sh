@@ -19,6 +19,8 @@ git fetch -q origin
 notes=$(awk -v v="$ver" '/^## /{p = ($2 == v)} p && !/^## /' CHANGELOG.md | sed '/./,$!d')
 [ -n "$notes" ] || { echo "release.sh: CHANGELOG.md has no \"## $ver (YYYY-MM-DD)\" section; write the release notes first (move the Unreleased items)" >&2; exit 1; }
 grep -qE "^## $ver \([0-9]{4}-[0-9]{2}-[0-9]{2}\)" CHANGELOG.md || { echo "release.sh: the CHANGELOG.md heading must be \"## $ver (YYYY-MM-DD)\"" >&2; exit 1; }
+# the README's install snippet downloads the version it names
+[ "$(grep -cE "Current version: $ver |ver=$ver;|vink is at $ver " README.md)" = 3 ] || { echo "release.sh: README.md names another version; set $ver in its three places (Current version, ver=, vink is at)" >&2; exit 1; }
 go vet ./... && go test ./... >/dev/null && echo "tests ok"
 
 git tag -a "v$ver" -m "vink v$ver"

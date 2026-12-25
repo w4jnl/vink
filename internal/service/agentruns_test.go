@@ -111,6 +111,7 @@ func TestAgentAssignmentResultsAndSweep(t *testing.T) {
 	}
 	// a failure with the threshold: late, then down with the agent's reason
 	for i := range 3 {
+		f.clock.Add(time.Minute)
 		if err := f.svc.RecordAgentResult(ctx, dc1, AgentResult{MonitorID: byName.ID, At: at.Add(time.Duration(i+1) * time.Minute), OK: false, Reason: "connection refused"}); err != nil {
 			t.Fatal(err)
 		}
@@ -193,11 +194,20 @@ func TestAgentAssignmentResultsAndSweep(t *testing.T) {
 	}
 	// the agent comes back with an ok: late → up
 	online[dc2.ID] = true
+	f.clock.Add(later.Add(7 * time.Minute).Sub(f.clock.Now()))
 	if err := f.svc.RecordAgentResult(ctx, dc2, AgentResult{MonitorID: onlyDC2.ID, At: later.Add(7 * time.Minute), OK: true}); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := f.svc.MonitorBySlug(ctx, f.member, "only-dc2"); m.State != domain.StateUp {
 		t.Fatalf("recovered: %s", m.State)
+	}
+
+	// a result from an agent whose clock runs ahead counts as now
+	if err := f.svc.RecordAgentResult(ctx, dc2, AgentResult{MonitorID: onlyDC2.ID, At: f.clock.Now().Add(48 * time.Hour), OK: true}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := f.svc.MonitorBySlug(ctx, f.member, "only-dc2"); m.NextDueAt == nil || m.NextDueAt.After(f.clock.Now().Add(time.Hour)) {
+		t.Fatalf("an agent's fast clock moved the next check to %v", m.NextDueAt)
 	}
 
 	// revoking an agent releases its monitors

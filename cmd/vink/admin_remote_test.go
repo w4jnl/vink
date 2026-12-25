@@ -132,7 +132,7 @@ func TestCtxKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, _ = e.run("", "ctx", "ls", "--json")
-	for _, want := range []string{`"Name":"away","Server":"` + e.srv.URL + `","Current":false,"Kind":"project","Scope":"homelab/prod"`, `"Name":"gitops","Server":"` + e.srv.URL + `","Current":false,"Kind":"org","Scope":"homelab"`, `"Kind":"admin","Scope":"instance","ExpiresAt":"`} {
+	for _, want := range []string{`"name":"away","server":"` + e.srv.URL + `","current":false,"kind":"project","scope":"homelab/prod"`, `"name":"gitops","server":"` + e.srv.URL + `","current":false,"kind":"org","scope":"homelab"`, `"kind":"admin","scope":"instance","expires_at":"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ctx ls --json lacks %s:\n%s", want, out)
 		}
@@ -202,6 +202,56 @@ func TestAdminRemote(t *testing.T) {
 	}
 	if _, errs, code := e.run("", "admin", "org", "ls"); code != 1 || !strings.Contains(errs, "Authentication required") {
 		t.Fatalf("after revoke: %d %s", code, errs)
+	}
+}
+
+// TestAdminOrgSetRmUserDisable: the same commands work through a context
+// and on the server host, print the same, and refuse the same.
+func TestAdminOrgSetRmUserDisable(t *testing.T) {
+	for _, where := range []string{"through a context", "on the server host"} {
+		t.Run(where, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			e := newCLIEnv(t)
+			var on []string
+			if where == "on the server host" {
+				on = []string{"--db", e.svc.DB().Path}
+			} else {
+				_, tok := e.adminKey(domain.AccessRW)
+				t.Setenv("VINK_KEY", tok)
+			}
+			for _, tc := range []struct {
+				args string
+				code int
+				want string // on stdout, or on stderr when refused
+			}{
+				{"admin org create acme", 0, "created org acme"},
+				{"admin org set acme --name Acme --quota-monitors 50", 0, "org acme (Acme): 50 monitors, unlimited agents\n"},
+				{"admin org set acme --quota-agents 0", 0, "org acme (Acme): 50 monitors, 0 agents\n"},
+				{"admin org set acme --quota-monitors unlimited", 0, "org acme (Acme): unlimited monitors, 0 agents\n"},
+				{"admin org set acme", 1, "nothing to change"},
+				{"admin org set acme --quota-monitors many", 1, `--quota-monitors: "many" is not a whole number or unlimited`},
+				{"admin org set acme --quota-agents=-1", 1, `--quota-agents: "-1" is not`},
+				{"admin org set nope --name x", 1, "org not found"},
+				{"admin org rm homelab", 1, "delete its projects first"},
+				{"admin org rm acme", 0, "removed org acme\n"},
+				{"admin org rm acme", 1, "org not found"},
+				{"admin user create --source proxy jdoe", 0, "created user jdoe"},
+				{"admin user disable jdoe", 0, "jdoe is disabled\n"},
+				{"admin user ls", 0, "disabled"},
+				{"admin user enable jdoe", 0, "jdoe is enabled\n"},
+				{"admin user ls", 0, "active"},
+				{"admin user disable nobody", 1, "user not found"},
+			} {
+				out, errs, code := e.run("", append(strings.Fields(tc.args), on...)...)
+				got := out
+				if tc.code != 0 {
+					got = errs
+				}
+				if code != tc.code || !strings.Contains(got, tc.want) {
+					t.Fatalf("%s: %d %q %q, want %d with %q", tc.args, code, out, errs, tc.code, tc.want)
+				}
+			}
+		})
 	}
 }
 

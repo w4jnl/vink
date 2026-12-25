@@ -77,3 +77,27 @@ func TestCompletion(t *testing.T) {
 		t.Fatalf("server down: %d %q %q", code, out, errs)
 	}
 }
+
+// TestCompletionWithWideKeys: an org key and an admin key complete what
+// they read, across projects.
+func TestCompletionWithWideKeys(t *testing.T) {
+	e, orgKey, adminKey := wideCLI(t)
+	for _, tc := range []struct {
+		name, key, where string
+		checkout         bool
+	}{{"org key", orgKey, "lab", false}, {"admin key", adminKey, "homelab/lab", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("VINK_KEY", tc.key)
+			out, errs, _ := e.run("", "__complete", "get", "")
+			if !strings.Contains(out, "nightly\t"+tc.where+" · Nightly · down\n") || !strings.Contains(out, "web\t") || strings.Contains(out, "checkout\t") != tc.checkout {
+				t.Errorf("slugs: %q %s", out, errs)
+			}
+			if out, _, _ := e.run("", "__complete", "ls", "--tag", ""); !strings.HasPrefix(out, "batch\n") {
+				t.Errorf("tags: %q", out)
+			}
+			if out, _, _ := e.run("", "__complete", "ack", ""); !strings.Contains(out, "\t"+tc.where+"/nightly · since ") {
+				t.Errorf("incidents: %q", out)
+			}
+		})
+	}
+}

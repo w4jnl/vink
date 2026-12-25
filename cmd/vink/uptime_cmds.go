@@ -393,6 +393,9 @@ func newPagesCmd(g *globals) *cobra.Command {
 				p.JSON(raw)
 				return nil
 			}
+			if f.quiet {
+				return nil
+			}
 			if len(items) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "no status pages")
 				return nil
@@ -426,23 +429,9 @@ func newPagesCmd(g *globals) *cobra.Command {
 
 // pageSlugs completes vink uptime's argument.
 func pageSlugs(ctx context.Context, c *cli.Client) ([]string, error) {
-	var me struct {
-		Key *struct {
-			Kind string `json:"kind"`
-		} `json:"key"`
-		Org *struct {
-			Slug string `json:"slug"`
-		} `json:"org"`
-	}
-	if err := c.Do(ctx, "GET", "/me", nil, &me); err != nil {
+	r, err := askReach(ctx, c)
+	if err != nil {
 		return nil, err
-	}
-	r := reach{Kind: reachProject}
-	if me.Key != nil && me.Key.Kind != "" {
-		r.Kind = me.Key.Kind
-	}
-	if me.Org != nil {
-		r.Org = me.Org.Slug
 	}
 	items, _, err := listPages(ctx, c, r, nil)
 	if err != nil {

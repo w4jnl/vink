@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/w4jnl/vink/internal/checks"
@@ -113,12 +114,9 @@ func (s *Service) RunCheck(ctx context.Context, monitorID string, now time.Time)
 	}
 	final := attempts[len(attempts)-1]
 	if s.metrics != nil {
-		project := m.ProjectID
-		if p, err := s.ProjectByID(ctx, m.ProjectID); err == nil {
-			project = p.Slug
-		}
+		org, project := s.metricLabels(ctx, m.OrgID, m.ProjectID)
 		for _, a := range attempts {
-			s.metrics.Checks.WithLabelValues(project, string(m.Kind), strconv.FormatBool(a.res.OK)).Inc()
+			s.metrics.Checks.WithLabelValues(org, project, string(m.Kind), strconv.FormatBool(a.res.OK)).Inc()
 			s.metrics.CheckLatency.WithLabelValues(string(m.Kind)).Observe(float64(a.res.LatencyMs) / 1000)
 		}
 	}
@@ -161,35 +159,115 @@ func (s *Service) RunCheck(ctx context.Context, monitorID string, now time.Time)
 	return nil
 }
 
-// CheckNow runs a pull monitor at once for a member and returns it fresh.
-func (s *Service) CheckNow(ctx context.Context, sc domain.Scope, slug string) (*domain.Monitor, error) {
-	if err := requireOperate(sc); err != nil {
-		return nil, err
+// checkNowWait is how long check now holds its caller. A check may take
+// longer, up to six timeouts and the delays between them; the HTTP server
+// ends a response after 60 s, so the answer has to leave before that. The
+// default check, at most 40 s, fits.
+const checkNowWait = 45 * time.Second
+
+// checkRuns holds the check now runs under way, by monitor id.
+type checkRuns struct {
+	mu   sync.Mutex
+	byID map[string]*checkRun
+	wait time.Duration
+}
+
+type checkRun struct {
+	done chan struct{} // closed when the run ended
+	err  error         // set before done closes
+}
+
+func newCheckRuns() *checkRuns {
+	return &checkRuns{byID: map[string]*checkRun{}, wait: checkNowWait}
+}
+
+// startCheckNow runs the check in the background, so that the result is
+// stored also when the caller goes away. A run already under way for the
+// monitor is joined, not queued behind.
+func (s *Service) startCheckNow(ctx context.Context, sc domain.Scope, m *domain.Monitor) *checkRun {
+	rs := s.checkRuns
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if r, ok := rs.byID[m.ID]; ok {
+		return r
 	}
-	m, err := s.MonitorBySlug(ctx, sc, slug)
-	if err != nil {
-		return nil, err
-	}
-	if !m.Kind.IsPull() {
-		return nil, (&domain.ValidationError{Errors: []domain.FieldError{{Field: "kind", Msg: "only http, tcp, dns, tls and icmp monitors run checks; heartbeats wait for a ping"}}}).OrNil()
-	}
-	if m.Paused {
-		return nil, (&domain.ValidationError{Errors: []domain.FieldError{{Field: "state", Msg: "the monitor is paused; resume it first"}}}).OrNil()
-	}
+	r := &checkRun{done: make(chan struct{})}
+	rs.byID[m.ID] = r
+	// time for the scheduled run that may hold the monitor, then this one
+	tries := time.Duration(m.Pull.Confirm.Retries)
+	one := (tries+1)*m.Pull.Timeout.Std() + tries*m.Pull.Confirm.Delay.Std()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*one+10*time.Second)
+	go func() {
+		defer cancel()
+		r.err = s.checkNowAndRecord(ctx, sc, m)
+		if r.err != nil {
+			s.log.Error("check now failed", "project_id", sc.ProjectID, "monitor", m.Slug, "err", r.err)
+		}
+		rs.mu.Lock()
+		delete(rs.byID, m.ID)
+		rs.mu.Unlock()
+		close(r.done)
+	}()
+	return r
+}
+
+func (s *Service) checkNowAndRecord(ctx context.Context, sc domain.Scope, m *domain.Monitor) error {
 	run := s.checkNow
 	if run == nil {
 		run = func(ctx context.Context, id string) error { return s.RunCheck(ctx, id, s.now()) }
 	}
 	if err := run(ctx, m.ID); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.db.Tx(ctx, func(q *db.Queries) error {
 		return s.record(ctx, q, sc, projectEntry(sc, "monitor.check", m.Slug, m.ID))
 	}); err != nil {
-		return nil, err
+		return err
 	}
-	s.log.Info("check now", "project_id", sc.ProjectID, "monitor", slug, "actor", sc.Actor)
-	return s.MonitorBySlug(ctx, sc, slug)
+	s.log.Info("check now", "project_id", sc.ProjectID, "monitor", m.Slug, "actor", sc.Actor)
+	return nil
+}
+
+// CheckNow runs a pull monitor at once for a member and returns it, fresh
+// when the check ended while the caller waited; see StartCheckNow.
+func (s *Service) CheckNow(ctx context.Context, sc domain.Scope, slug string) (*domain.Monitor, error) {
+	m, _, err := s.StartCheckNow(ctx, sc, slug)
+	return m, err
+}
+
+// StartCheckNow runs a pull monitor at once for a member and waits for it
+// for up to 45 seconds. finished is false when the check is still running
+// then, or when the caller went away; it runs to its end either way, and
+// the monitor returned is as it was before.
+func (s *Service) StartCheckNow(ctx context.Context, sc domain.Scope, slug string) (m *domain.Monitor, finished bool, err error) {
+	if err := requireOperate(sc); err != nil {
+		return nil, false, err
+	}
+	m, err = s.MonitorBySlug(ctx, sc, slug)
+	if err != nil {
+		return nil, false, err
+	}
+	if !m.Kind.IsPull() {
+		return nil, false, (&domain.ValidationError{Errors: []domain.FieldError{{Field: "kind", Msg: "only http, tcp, dns, tls and icmp monitors run checks; heartbeats wait for a ping"}}}).OrNil()
+	}
+	if m.Paused {
+		return nil, false, (&domain.ValidationError{Errors: []domain.FieldError{{Field: "state", Msg: "the monitor is paused; resume it first"}}}).OrNil()
+	}
+	r := s.startCheckNow(ctx, sc, m)
+	timer := time.NewTimer(s.checkRuns.wait)
+	defer timer.Stop()
+	select {
+	case <-r.done:
+	case <-timer.C:
+		return m, false, nil
+	case <-ctx.Done():
+		return m, false, nil
+	}
+	if r.err != nil {
+		return nil, false, r.err
+	}
+	m, err = s.MonitorBySlug(ctx, sc, slug)
+	return m, true, err
 }
 
 // checkPull applies the instance floor on the interval.

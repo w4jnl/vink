@@ -206,13 +206,13 @@ func (s *Service) SetUserDisabled(ctx context.Context, sc domain.Scope, userID s
 	if u.Disabled() == disabled {
 		return nil
 	}
-	if disabled {
-		if err := s.keepLastInstanceAdmin(ctx, u); err != nil {
-			return err
-		}
-	}
 	now := s.now()
 	return s.db.Tx(ctx, func(q *db.Queries) error {
+		if disabled {
+			if err := keepLastInstanceAdmin(ctx, q, u); err != nil {
+				return err
+			}
+		}
 		var at *int64
 		var by *string
 		action := "user.enable"

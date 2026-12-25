@@ -16,11 +16,21 @@ import (
 func newCtxCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "ctx", Short: "Manage contexts: a server URL plus an API key, like kubectl"}
 	var server, key string
+	var keyStdin bool
 	add := &cobra.Command{
 		Use:   "add <name>",
 		Short: "Add or replace a context and make it current when it is the first",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if keyStdin {
+				line, err := readLine(cmd)
+				if err != nil {
+					return err
+				}
+				if key = strings.TrimSpace(line); key == "" {
+					return cli.UserError("empty key on stdin")
+				}
+			}
 			cfg, err := cli.LoadConfig(cli.ConfigPath())
 			if err != nil {
 				return err
@@ -53,8 +63,10 @@ func newCtxCmd(g *globals) *cobra.Command {
 	}
 	add.Flags().StringVar(&server, "server", "", "server URL, for example https://vink.w4j.nl")
 	add.Flags().StringVar(&key, "key", "", "API key: a project or org key (vk_…), or an instance admin key (vka_…)")
+	add.Flags().BoolVar(&keyStdin, "key-stdin", false, "read the key from stdin, which keeps it out of the shell history and the process list")
 	_ = add.MarkFlagRequired("server")
-	_ = add.MarkFlagRequired("key")
+	add.MarkFlagsOneRequired("key", "key-stdin")
+	add.MarkFlagsMutuallyExclusive("key", "key-stdin")
 
 	use := &cobra.Command{
 		Use:   "use <name>",
@@ -110,10 +122,12 @@ func newCtxCmd(g *globals) *cobra.Command {
 			now := time.Now()
 			if asJSON {
 				type row struct {
-					Name, Server string
-					Current      bool
-					Kind, Scope  string
-					ExpiresAt    *time.Time `json:",omitempty"`
+					Name      string     `json:"name"`
+					Server    string     `json:"server"`
+					Current   bool       `json:"current"`
+					Kind      string     `json:"kind"`
+					Scope     string     `json:"scope"`
+					ExpiresAt *time.Time `json:"expires_at,omitempty"`
 				}
 				rows := []row{}
 				for _, n := range cfg.Names() {
