@@ -20,7 +20,7 @@ set of alert routes and public status pages, behind a web UI, a REST API and a C
 
 ## Setup
 
-Current version: 0.4.0 · [release notes](CHANGELOG.md). Linux and macOS on amd64 and
+Current version: 0.5.0 · [release notes](CHANGELOG.md). Linux and macOS on amd64 and
 arm64 run the server, the agent and the CLI; the Windows build is for the CLI and the agent.
 
 1. Run it. With Docker, on a named volume for `/data`:
@@ -29,7 +29,7 @@ arm64 run the server, the agent and the CLI; the Windows build is for the CLI an
    ```
    Or with a release binary from the [releases page](https://github.com/w4jnl/vink/releases):
    ```sh
-   ver=0.4.0; os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+   ver=0.5.0; os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
    curl -fsSLO "https://github.com/w4jnl/vink/releases/download/v$ver/vink_${ver}_${os}_${arch}.tar.gz"
    curl -fsSLO "https://github.com/w4jnl/vink/releases/download/v$ver/sha256sums.txt"
    sha256sum -c --ignore-missing sha256sums.txt
@@ -167,7 +167,7 @@ Not planned:
 - Browser checks, SMS or voice delivery, billing.
 - A JavaScript single-page app; the UI is server-rendered with htmx partials.
 
-vink is at 0.4.0 (2026-12-10). [`CHANGELOG.md`](CHANGELOG.md) lists what changed in every
+vink is at 0.5.0 (2026-12-25). [`CHANGELOG.md`](CHANGELOG.md) lists what changed in every
 release, newest first; the same text is on each GitHub release.
 
 ## How it works
