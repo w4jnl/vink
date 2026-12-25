@@ -667,10 +667,6 @@
     {
      "value": "cron",
      "label": "Cron"
-    },
-    {
-     "value": "oncalendar",
-     "label": "OnCalendar"
     }
    ],
    "value": "cron"

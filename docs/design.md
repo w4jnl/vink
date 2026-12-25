@@ -149,8 +149,8 @@ Every transition writes an `events` row. →`down` opens an incident and enqueue
 
 | Spec field | Type / default | Semantics |
 | --- | --- | --- |
-| `schedule` | `{period: "1h"}` or `{cron: "0 3 * * *"}` or `{oncalendar: "Mon..Fri 09:00"}` | exactly one; `period` ≥ 60 s; cron is 5-field with names, ranges, steps; OnCalendar via a small systemd-compatible parser (phase 1, cron and period in phase 0) |
-| `timezone` | project timezone | IANA name; applies to cron/oncalendar; next-due is computed with `time.LoadLocation` and re-evaluated after every ping |
+| `schedule` | `{period: "1h"}` or `{cron: "0 3 * * *"}` | exactly one; `period` ≥ 60 s; cron is 5-field with names, ranges, steps |
+| `timezone` | project timezone | IANA name; applies to cron; next-due is computed with `time.LoadLocation` and re-evaluated after every ping |
 | `tolerance` | `"30s"` | time after the expected deadline during which a ping is still on time; `late` starts when it runs out. 0 or absent means the default; at most `grace` |
 | `grace` | `"5m"` | time after the expected deadline before `late` becomes `down`; min 60 s, max 365 d |
 | `max_runtime` | none | if set, a `start` without a following ok/fail within this duration produces a synthetic `fail` observation (`reason: run_timeout`) |
@@ -159,7 +159,7 @@ Every transition writes an `events` row. →`down` opens an incident and enqueue
 | `methods` | any | restrict to `POST` to defeat link prefetchers |
 | `body_limit` | instance default 64 kB | per-monitor cap on captured body |
 
-Deadline rule: `expected_at` = for `period`, `last_ok_at + period`; for cron/oncalendar, the first schedule occurrence strictly after `last_ok_at` (or after creation for `new`). `late` at `expected_at + tolerance` (a job that fires at its deadline and pings a few seconds later is on time, so cron-scheduled monitors do not flap); `down` at `expected_at + grace`. The scheduler keeps `next_due_at` on the monitor row and wakes on the minimum; a ping resets it in the same transaction that stores the observation. DST: cron occurrences are computed in the monitor's location; a wall-clock time that does not exist on a spring-forward day is skipped, one that occurs twice on a fall-back day fires once (first occurrence) — both cases are in the test table.
+Deadline rule: `expected_at` = for `period`, `last_ok_at + period`; for cron, the first schedule occurrence strictly after `last_ok_at` (or after creation for `new`). `late` at `expected_at + tolerance` (a job that fires at its deadline and pings a few seconds later is on time, so cron-scheduled monitors do not flap); `down` at `expected_at + grace`. The scheduler keeps `next_due_at` on the monitor row and wakes on the minimum; a ping resets it in the same transaction that stores the observation. DST: cron occurrences are computed in the monitor's location; a wall-clock time that does not exist on a spring-forward day is skipped, one that occurs twice on a fall-back day fires once (first occurrence) — both cases are in the test table.
 
 **Pull monitors (`kind: http | tcp | dns | tls | icmp`)**
 

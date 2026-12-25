@@ -556,6 +556,9 @@ func TestCreateAndEditForm(t *testing.T) {
 	}
 	form.has(t, `id="monitor-form"`, `for="name"`, `for="slug"`, `for="schedule"`, `name="schedule_type"`, `for="timezone"`, `Europe/Amsterdam (project)`, `for="grace"`, `for="tags"`,
 		`vk-details__title">Advanced</span>`, "tolerance 30s · max runtime none · down after 1 · methods any · body 64 KB", `for="tolerance"`, `for="body_limit"`, "Ping URL", "As YAML", "kind: heartbeat", `Create monitor`, `hx-post="/o/homelab/p/prod/m/preview"`)
+	if strings.Contains(form.body, "OnCalendar") {
+		t.Error("the form must not offer a schedule vink cannot save")
+	}
 	// the kind switch keeps the name and shows the kind's fields
 	sw := e.get(projPath+"/m/new?kind=http&name=Web", true)
 	sw.has(t, `value="Web"`, `for="url"`, `value="200-299"`)

@@ -1140,8 +1140,7 @@ func parseMonitorForm(values map[string][]string, f *formData) *domain.Monitor {
 		f.SchedulePlaceholder = "0 3 * * *"
 		spec.Schedule.Cron = schedule
 	default:
-		f.SchedulePlaceholder = "Mon..Fri 09:00"
-		f.Errors["schedule"] = "OnCalendar schedules arrive later in phase 1; use Period or Cron."
+		f.Errors["schedule"] = "Use a period or a cron expression."
 	}
 	spec.Timezone = get("timezone")
 	if v := get("grace"); v != "" {
