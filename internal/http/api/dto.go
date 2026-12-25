@@ -119,7 +119,10 @@ type MonitorOut struct {
 	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
-func monitorOut(svc *service.Service, p *domain.Project, m *domain.Monitor, showPingURL bool) MonitorOut {
+func monitorOut(svc *service.Service, p *domain.Project, m *domain.Monitor, sc domain.Scope) MonitorOut {
+	if !sc.CanEdit() {
+		m = m.Redacted()
+	}
 	out := MonitorOut{
 		ID: m.ID, Slug: m.Slug, Name: m.Name, Kind: m.Kind, Tags: m.Tags, State: m.State, StateSince: m.StateSince,
 		LastObsAt: m.LastObsAt, LastOkAt: m.LastOkAt, NextDueAt: m.NextDueAt, Paused: m.Paused, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
@@ -140,7 +143,7 @@ func monitorOut(svc *service.Service, p *domain.Project, m *domain.Monitor, show
 		out.FailureThreshold, out.RecoveryThreshold = s.FailureThreshold, s.RecoveryThreshold
 		out.HTTP, out.TCP, out.DNS, out.TLS, out.ICMP = s.HTTP, s.TCP, s.DNS, s.TLS, s.ICMP
 	}
-	if showPingURL && m.Kind == domain.KindHeartbeat {
+	if sc.CanSeePingKey() && m.Kind == domain.KindHeartbeat {
 		out.PingURL = svc.PingURL(p, m.Slug)
 	}
 	return out

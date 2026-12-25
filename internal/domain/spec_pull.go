@@ -161,6 +161,37 @@ type HTTPCheck struct {
 	CAPem string `json:"ca_pem,omitempty" yaml:"ca_pem,omitempty"`
 }
 
+// Redacted is the monitor for someone who may not edit it: what a check
+// sends can hold credentials (an Authorization header, a login body), so
+// the values are masked. The monitor itself is not changed.
+func (m *Monitor) Redacted() *Monitor {
+	if m.Pull == nil {
+		return m
+	}
+	const mask = "***"
+	out, spec := *m, *m.Pull
+	if spec.HTTP != nil {
+		h := *spec.HTTP
+		if len(h.Headers) > 0 {
+			h.Headers = make(map[string]string, len(spec.HTTP.Headers))
+			for k := range spec.HTTP.Headers {
+				h.Headers[k] = mask
+			}
+		}
+		if h.Body != "" {
+			h.Body = mask
+		}
+		spec.HTTP = &h
+	}
+	if spec.TCP != nil && spec.TCP.Send != "" {
+		t := *spec.TCP
+		t.Send = mask
+		spec.TCP = &t
+	}
+	out.Pull = &spec
+	return &out
+}
+
 // Redirects reports whether the check follows redirects (default true).
 func (h *HTTPCheck) Redirects() bool { return h.FollowRedirects == nil || *h.FollowRedirects }
 

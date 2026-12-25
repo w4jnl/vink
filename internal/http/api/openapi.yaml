@@ -798,8 +798,8 @@ paths:
   /incidents:
     get:
       summary: Incidents, open first
-      parameters: [{name: open, in: query, schema: {type: string, enum: ["1"]}}, {$ref: "#/components/parameters/limit"}]
-      responses: {"200": {description: Incidents.}}
+      parameters: [{name: open, in: query, schema: {type: string, enum: ["1"]}}, {$ref: "#/components/parameters/limit"}, {$ref: "#/components/parameters/cursor"}]
+      responses: {"200": {description: Incidents.}, "400": {description: A cursor that is not from this list or together with open.}}
   /incidents/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
     get: {summary: One incident, responses: {"200": {description: The incident.}}}

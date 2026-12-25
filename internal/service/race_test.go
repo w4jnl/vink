@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/totp"
 )
@@ -126,5 +127,26 @@ func TestLastOwnerAndAdminSurviveParallelDemotions(t *testing.T) {
 	inParallel(2, func(i int) { _ = f.svc.SetUserDisabled(ctx, f.admin, ids[i], true) })
 	if n, err := f.svc.db.Read().CountActiveInstanceAdmins(ctx); err != nil || n < 1 {
 		t.Fatalf("%d active instance admins left (%v)", n, err)
+	}
+}
+
+// A key revoked by another process (vink admin on the host) stops at once,
+// although this one has it cached.
+func TestRevokedElsewhereStopsACachedKey(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	k, token, err := f.svc.CreateAPIKey(ctx, f.member, "ci", domain.AccessRO)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.VerifyAPIKey(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	now := domain.Millis(f.clock.Now())
+	if _, err := f.svc.db.Write().RevokeAPIKey(ctx, db.RevokeAPIKeyParams{RevokedAt: &now, ProjectID: &f.project.ID, ID: k.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.VerifyAPIKey(ctx, token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("a revoked key: %v", err)
 	}
 }

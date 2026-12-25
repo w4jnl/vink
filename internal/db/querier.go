@@ -104,6 +104,8 @@ type Querier interface {
 	DeleteUserSessions(ctx context.Context, userID string) error
 	EnableUserTOTP(ctx context.Context, arg EnableUserTOTPParams) error
 	GetAPIKey(ctx context.Context, arg GetAPIKeyParams) (ApiKey, error)
+	// tenancy: root (re-checks a cached key on every use)
+	GetAPIKeyRevokedAt(ctx context.Context, id string) (*int64, error)
 	// tenancy: root
 	GetAdminKey(ctx context.Context, id string) (AdminKey, error)
 	// tenancy: root (re-checks a cached key on every use)
@@ -216,6 +218,9 @@ type Querier interface {
 	ListEventsPage(ctx context.Context, arg ListEventsPageParams) ([]Event, error)
 	ListEventsSince(ctx context.Context, arg ListEventsSinceParams) ([]Event, error)
 	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error)
+	// The pages after the first of ListIncidents, in its order: the cursor is
+	// the last incident of the page before (open 1 or 0, opened_at, id).
+	ListIncidentsAfter(ctx context.Context, arg ListIncidentsAfterParams) ([]ListIncidentsAfterRow, error)
 	// tenancy: org
 	ListInvitesForOrg(ctx context.Context, orgID string) ([]ListInvitesForOrgRow, error)
 	ListLatenciesSince(ctx context.Context, arg ListLatenciesSinceParams) ([]ListLatenciesSinceRow, error)

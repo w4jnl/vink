@@ -460,6 +460,9 @@ func (s *Service) Export(ctx context.Context, sc domain.Scope, secrets bool) (*a
 	}
 	sort.SliceStable(monitors, func(i, j int) bool { return monitors[i].Slug < monitors[j].Slug })
 	for _, m := range monitors {
+		if !sc.CanEdit() {
+			m = m.Redacted()
+		}
 		f.Monitors = append(f.Monitors, apply.MonitorFrom(m))
 	}
 	pages, err := s.ListStatusPages(ctx, sc)

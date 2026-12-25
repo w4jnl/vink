@@ -42,6 +42,7 @@ func TestRealIP(t *testing.T) {
 		{"chain of trusted hops", "10.0.0.1:1234", "198.51.100.1, 10.0.0.2", "198.51.100.1", []string{"10.0.0.0/8"}},
 		{"untrusted peer ignores xff", "203.0.113.5:1234", "198.51.100.1", "203.0.113.5", []string{"10.0.0.0/8"}},
 		{"garbage xff falls back", "10.0.0.1:1234", "not-an-ip", "10.0.0.1", []string{"10.0.0.0/8"}},
+		{"the proxy's own line wins over the client's", "10.0.0.1:1234", "1.2.3.4\n198.51.100.1", "198.51.100.1", []string{"10.0.0.0/8"}},
 		{"ipv6 peer", "[::1]:1234", "", "::1", nil},
 	}
 	for _, c := range cases {
@@ -50,8 +51,10 @@ func TestRealIP(t *testing.T) {
 			h := RealIP(c.trusted)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = ClientIP(r) }))
 			req := httptest.NewRequest("GET", "/", nil)
 			req.RemoteAddr = c.remote
-			if c.xff != "" {
-				req.Header.Set("X-Forwarded-For", c.xff)
+			for _, line := range strings.Split(c.xff, "\n") {
+				if line != "" {
+					req.Header.Add("X-Forwarded-For", line)
+				}
 			}
 			h.ServeHTTP(httptest.NewRecorder(), req)
 			if got != c.want {
@@ -121,6 +124,22 @@ func TestMountUnderRewritesRedirects(t *testing.T) {
 	for in, want := range map[string]string{"/o/x": "/vink/o/x", "/vink/o/x": "/vink/o/x", "/vink": "/vink", "/": "/vink/", "/vinkish": "/vink/vinkish"} {
 		if got := Href(pr, in); got != want {
 			t.Errorf("Href(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLogPathHidesCredentials(t *testing.T) {
+	for in, want := range map[string]string{
+		"/ping/k3yk3yk3y/backup/start": "/ping/***/backup/start",
+		"/vink/ping/k3yk3yk3y/backup":  "/vink/ping/***/backup",
+		"/reset/tok":                   "/reset/***",
+		"/invite/tok":                  "/invite/***",
+		"/a/tok":                       "/a/***",
+		"/api/v1/monitors/a":           "/api/v1/monitors/a",
+		"/homelab/prod/m/backup":       "/homelab/prod/m/backup",
+	} {
+		if got := LogPath(in); got != want {
+			t.Errorf("LogPath(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
