@@ -176,6 +176,22 @@ func TestCLIMonitorsFlow(t *testing.T) {
 	}
 }
 
+// TestCLIColorAlways: --color always colours a pipe too, --color never
+// and the default do not.
+func TestCLIColorAlways(t *testing.T) {
+	e := newCLIEnv(t)
+	e.monitor("nightly")
+	for flag, want := range map[string]bool{"always": true, "never": false, "auto": false} {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"ls", "--color", flag}, strings.NewReader(""), &out, &errb); code != 0 {
+			t.Fatalf("--color %s: %d %s", flag, code, errb.String())
+		}
+		if got := strings.Contains(out.String(), "\x1b["); got != want {
+			t.Errorf("--color %s: coloured %v, want %v: %q", flag, got, want, out.String())
+		}
+	}
+}
+
 // TestCLIListJSONMergesPages: the API gives 200 monitors a page at most;
 // --json holds every one, as the table does.
 func TestCLIListJSONMergesPages(t *testing.T) {

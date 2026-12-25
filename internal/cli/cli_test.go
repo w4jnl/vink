@@ -249,6 +249,22 @@ func TestPrinter(t *testing.T) {
 	if !strings.Contains(cp.State("late"), "◐ late") {
 		t.Error("coloured state keeps the word and glyph")
 	}
+	// colour codes take no room: a coloured table is the plain one, painted
+	rows := func(p *Printer) [][]string {
+		return [][]string{{"a", p.State("up"), "1h", ""}, {"bb", p.State("paused"), "-", "é"}, {"c", "plain", "2 min", "x"}}
+	}
+	header := []string{"SLUG", "STATE", "SINCE", "TAGS"}
+	buf.Reset()
+	p.Table(header, rows(p))
+	plain := buf.String()
+	if want := "SLUG  STATE     SINCE  TAGS\na     ● up      1h     \nbb    ‖ paused  -      é\nc     plain     2 min  x\n"; plain != want {
+		t.Errorf("plain table:\n%swant\n%s", plain, want)
+	}
+	buf.Reset()
+	cp.Table(header, rows(cp))
+	if got := colorCodes.ReplaceAllString(buf.String(), ""); got != plain || !strings.Contains(buf.String(), "\x1b[") {
+		t.Errorf("coloured table: %q, plain %q", buf.String(), plain)
+	}
 	if p.State("weird") != "? weird" {
 		t.Error("unknown state")
 	}
