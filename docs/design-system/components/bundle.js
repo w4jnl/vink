@@ -371,20 +371,38 @@
   /* a hairline with words in the middle: "or use a local account" */
   function Divider(p) { return '<div class="vk-or" role="separator"><span>' + esc((p || {}).label || 'or') + '</span></div>'; }
 
+  // Copies text and says so on the button. The clipboard API exists only
+  // over HTTPS and on localhost; elsewhere the browser's own copy command
+  // does it, and when that is refused the text stays selected for the keys.
+  function copy(b) {
+    var t = b.getAttribute('data-copy'), label = b.__label = b.__label || b.textContent;
+    var say = function (s, ms) { b.textContent = s; clearTimeout(b.__timer); b.__timer = setTimeout(function () { b.textContent = label; }, ms); };
+    var byHand = function () {
+      var a = document.createElement('textarea');
+      a.className = 'vk-sr'; a.readOnly = true; a.value = t; a.setAttribute('aria-label', 'Text to copy');
+      b.after(a); a.focus({ preventScroll: true }); a.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+      if (ok) { a.remove(); b.focus({ preventScroll: true }); say('Copied', 1400); return; }
+      a.addEventListener('blur', function () { a.remove(); });
+      say(/Mac|iPhone|iPad/.test(navigator.platform) ? 'Press Cmd+C' : 'Press Ctrl+C', 6000);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { say('Copied', 1400); }, byHand); else byHand();
+  }
+
   /* behaviour: call once after htmx swaps (htmx:afterSettle) or on load */
   function wire(root) {
     root = root || document;
     root.querySelectorAll('[data-copy]').forEach(function (b) {
       if (b.__vk) return; b.__vk = 1;
-      b.addEventListener('click', function () {
-        var t = b.getAttribute('data-copy'), done = function () { var l = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = l; }, 1400); };
-        if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () {}); });
+      b.addEventListener('click', function () { copy(b); });
     });
     root.querySelectorAll('[data-confirm]').forEach(function (b) {
-      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer;
+      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer, at;
       b.addEventListener('click', function (e) {
-        if (!b.hasAttribute('data-armed')) { e.preventDefault(); e.stopImmediatePropagation(); b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm');
+        if (!b.hasAttribute('data-armed')) { e.preventDefault(); e.stopImmediatePropagation(); b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm'); at = Date.now();
           timer = setTimeout(function () { b.removeAttribute('data-armed'); b.textContent = label; }, 4000); }
+        else if (Date.now() - at < 500) { e.preventDefault(); e.stopImmediatePropagation(); } /* the second half of a double-click */
         else { clearTimeout(timer); }
       }, true);
     });

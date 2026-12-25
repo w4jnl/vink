@@ -5,15 +5,30 @@
 (function () {
   'use strict';
 
+  // Copies text and says so on the button. The clipboard API exists only
+  // over HTTPS and on localhost; elsewhere the browser's own copy command
+  // does it, and when that is refused the text stays selected for the keys.
+  function copy(b) {
+    var t = b.getAttribute('data-copy'), label = b.__label = b.__label || b.textContent;
+    var say = function (s, ms) { b.textContent = s; clearTimeout(b.__timer); b.__timer = setTimeout(function () { b.textContent = label; }, ms); };
+    var byHand = function () {
+      var a = document.createElement('textarea');
+      a.className = 'vk-sr'; a.readOnly = true; a.value = t; a.setAttribute('aria-label', 'Text to copy');
+      b.after(a); a.focus({ preventScroll: true }); a.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+      if (ok) { a.remove(); b.focus({ preventScroll: true }); say('Copied', 1400); return; }
+      a.addEventListener('blur', function () { a.remove(); });
+      say(/Mac|iPhone|iPad/.test(navigator.platform) ? 'Press Cmd+C' : 'Press Ctrl+C', 6000);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { say('Copied', 1400); }, byHand); else byHand();
+  }
+
   function wire(root) {
     root = root || document;
     root.querySelectorAll('[data-copy]').forEach(function (b) {
       if (b.__vk) return; b.__vk = 1;
-      b.addEventListener('click', function () {
-        var t = b.getAttribute('data-copy');
-        var done = function () { var l = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = l; }, 1400); };
-        if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () {});
-      });
+      b.addEventListener('click', function () { copy(b); });
     });
     root.querySelectorAll('.vk-switch').forEach(function (s) {
       if (s.__vk) return; s.__vk = 1;
@@ -24,12 +39,15 @@
       });
     });
     root.querySelectorAll('[data-confirm]').forEach(function (b) {
-      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer;
+      if (b.__vk) return; b.__vk = 1; var label = b.textContent, timer, at;
       b.addEventListener('click', function (e) {
         if (!b.hasAttribute('data-armed')) {
           e.preventDefault(); e.stopImmediatePropagation();
           b.setAttribute('data-armed', ''); b.textContent = b.getAttribute('data-confirm');
+          at = Date.now();
           timer = setTimeout(function () { b.removeAttribute('data-armed'); b.textContent = label; }, 4000);
+        } else if (Date.now() - at < 500) { // the second half of a double-click
+          e.preventDefault(); e.stopImmediatePropagation();
         } else { clearTimeout(timer); }
       }, true);
     });
@@ -228,6 +246,21 @@
     if (e.detail.error && e.detail.error.name === 'AbortError' && Date.now() - ctx.__at < htmx.config.defaultTimeout) return;
     say(ctx, ctx.sourceElement, notice('vink did not answer.', polled(ctx) ? 'What you see may be out of date.' : 'Check the connection and try again.'));
   });
+
+  // While a request runs, the button that sent it is dimmed and takes no
+  // second click. It is not disabled: that would drop the focus.
+  document.addEventListener('htmx:before:request', function (e) {
+    var ctx = e.detail.ctx;
+    if (polled(ctx)) return;
+    var b = ctx.request.submitter || ctx.sourceElement;
+    if (b.matches('.vk-btn, .vk-switch')) { ctx.__busy = b; b.setAttribute('aria-busy', 'true'); }
+  });
+  document.addEventListener('htmx:finally:request', function (e) {
+    if (e.detail.ctx.__busy) e.detail.ctx.__busy.removeAttribute('aria-busy');
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[aria-busy="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 
   document.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';

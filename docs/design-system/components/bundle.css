@@ -42,6 +42,7 @@ a.vk-btn { text-decoration: none; box-sizing: border-box; }
 .vk-btn--primary:hover { background: var(--accent); filter: brightness(1.08); }
 .vk-btn--danger { color: var(--down); border-color: var(--down); }
 .vk-btn--danger[data-armed] { background: var(--down); color: var(--on-down); }
+.vk-btn[aria-busy="true"], .vk-switch[aria-busy="true"] { opacity: 0.6; cursor: progress; }
 .vk-btn[disabled] { color: var(--ink-faint); border-color: var(--line); cursor: not-allowed; background: transparent; }
 
 /* Chip (filter) */
