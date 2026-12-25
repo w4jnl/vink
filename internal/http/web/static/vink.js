@@ -165,12 +165,61 @@
     var t = csrf();
     if (!t || !e.detail) return;
     var ctx = e.detail.ctx || e.detail;
+    ctx.__at = Date.now();
     var req = ctx.request || ctx;
     var headers = req.headers || ctx.headers;
     if (headers) headers['X-CSRF-Token'] = t;
     var method = String(req.method || 'GET').toUpperCase();
     var body = req.body;
     if (method !== 'GET' && body && typeof body.has === 'function' && !body.has('_csrf')) body.append('_csrf', t);
+  });
+
+  // One error Notice for a request that failed, above what was being done:
+  // the page keeps what it showed, a form keeps what was typed. vink sends
+  // the Notice itself; anything else (a proxy's error page, no answer at
+  // all) gets one from here. The next request that works takes it away; a
+  // poll takes away only a poll's.
+  var note = null;
+  function notice(title, text) {
+    return '<div class="vk-notice vk-notice--error" role="alert"><i class="vk-glyph vk-glyph--down" aria-hidden="true"></i><div class="vk-notice__text"><p><b class="vk-notice__title">' + title + '</b> ' + text + '</p></div></div>';
+  }
+  function polled(ctx) { return !!ctx.sourceEvent && ctx.sourceEvent.type === 'every'; }
+  function say(ctx, from, html) {
+    var t = document.createElement('template');
+    t.innerHTML = html;
+    var n = t.content.firstElementChild, poll = polled(ctx);
+    if (note && note.isConnected && poll && note.textContent === n.textContent) return; // said already
+    if (note) note.remove();
+    note = n;
+    note.__poll = poll;
+    var box = from.closest('#tab, .vk-drawer') || document.querySelector('main');
+    var head = box.matches('main') && box.querySelector('.vk-main__head');
+    if (head) head.after(note); else box.prepend(note);
+    if (!poll) note.scrollIntoView({ block: 'nearest' });
+  }
+  document.addEventListener('htmx:after:request', function (e) {
+    var ctx = e.detail.ctx, status = ctx.response.status, form = document.getElementById('monitor-form');
+    var token = ctx.response.headers.get('X-CSRF-Token');
+    if (token) {
+      document.querySelector('meta[name="csrf-token"]').setAttribute('content', token);
+      document.querySelectorAll('input[name="_csrf"]').forEach(function (i) { i.value = token; });
+    }
+    if (status >= 400 && status !== 422) {
+      e.preventDefault(); // no swap
+      var own = ctx.text.indexOf('<div class="vk-notice') === 0;
+      say(ctx, ctx.sourceElement, own ? ctx.text : notice('That did not work.', 'The answer was an error ' + status + ' that did not come from vink. Try again.'));
+    } else if (ctx.hx.redirect && ctx.request.method === 'GET' && form) {
+      // signed out while a monitor is being written: stay, the form would be lost
+      e.preventDefault();
+      say(ctx, form, notice('You are signed out.', 'Sign in again <a class="vk-link" target="_blank" href="' + ctx.hx.redirect.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">in a new tab</a>, then come back and save.'));
+    } else if (note && (note.__poll || !polled(ctx))) { note.remove(); note = null; }
+  });
+  document.addEventListener('htmx:error', function (e) {
+    var ctx = e.detail.ctx;
+    if (!ctx || ctx.response) return;
+    // a request that a newer one replaced is no failure; one that ran into the time limit is
+    if (e.detail.error && e.detail.error.name === 'AbortError' && Date.now() - ctx.__at < htmx.config.defaultTimeout) return;
+    say(ctx, ctx.sourceElement, notice('vink did not answer.', polled(ctx) ? 'What you see may be out of date.' : 'Check the connection and try again.'));
   });
 
   document.addEventListener('keydown', function (e) {

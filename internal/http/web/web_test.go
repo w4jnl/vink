@@ -2919,3 +2919,56 @@ func TestIncidentBadgeOffProjectPages(t *testing.T) {
 		e.get(path, false).has(t, badge)
 	}
 }
+
+// TestSignedOutAndFailedRequests: htmx requests answer with a redirect of
+// the page or a Notice, never with a page to swap in.
+func TestSignedOutAndFailedRequests(t *testing.T) {
+	for _, prefix := range []string{"", "/vink"} {
+		e := newEnvPrefix(t, prefix)
+		e.monitor("nightly")
+		send := func(method, path string, hdr map[string]string, cookie *http.Cookie, csrf string) page {
+			req := httptest.NewRequest(method, prefix+path, strings.NewReader("_csrf="+csrf))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			if cookie != nil {
+				req.AddCookie(cookie)
+			}
+			rec := httptest.NewRecorder()
+			e.srv.ServeHTTP(rec, req)
+			return page{code: rec.Code, body: rec.Body.String(), hdr: rec.Header()}
+		}
+		on := prefix + projPath + "?tag=prod"
+		next := prefix + "/login?next=" + url.QueryEscape(on)
+		hx := map[string]string{"HX-Request": "true", "HX-Current-URL": "https://vink.example" + on}
+
+		// a poll sends the whole page to the login form and comes back to the page
+		p := send("GET", projPath+"?partial=list&tag=prod", hx, nil, "")
+		if p.code != 204 || p.hdr.Get("HX-Redirect") != next || p.body != "" {
+			t.Errorf("poll signed out: %d %v %q", p.code, p.hdr, p.body)
+		}
+		// a submit gets a Notice with the way to sign in
+		p = send("POST", projPath+"/m/new", hx, nil, "")
+		if p.code != 401 || !strings.HasPrefix(p.body, `<div class="vk-notice vk-notice--error"`) || !strings.Contains(p.body, `href="`+next+`"`) {
+			t.Errorf("submit signed out: %d %s", p.code, p.body)
+		}
+		// without htmx the page's button knows the way back
+		p = send("POST", projPath+"/m/new", map[string]string{"Referer": "https://vink.example" + on}, nil, "")
+		if p.code != 401 || !strings.Contains(p.body, `href="`+next+`"`) {
+			t.Errorf("plain submit signed out: %d %s", p.code, p.body)
+		}
+		// signed in again elsewhere: the old token is refused and the new one comes along
+		p = send("POST", projPath+"/m/new", hx, e.cookie, "stale")
+		if p.code != 403 || p.hdr.Get("X-CSRF-Token") != e.csrf || !strings.HasPrefix(p.body, `<div class="vk-notice`) {
+			t.Errorf("stale token: %d %v %s", p.code, p.hdr, p.body)
+		}
+		if p = send("POST", projPath+"/m/new", nil, e.cookie, "stale"); p.hdr.Get("X-CSRF-Token") != "" || !strings.Contains(p.body, "<html") {
+			t.Errorf("a plain post gets the page: %d %v", p.code, p.hdr)
+		}
+		p = send("GET", projPath+"/m/gone", hx, e.cookie, "")
+		if p.code != 404 || strings.Contains(p.body, "<html") || !strings.Contains(p.body, "Not found.") {
+			t.Errorf("htmx 404: %d %s", p.code, p.body)
+		}
+	}
+}
