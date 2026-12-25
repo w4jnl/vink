@@ -2720,3 +2720,149 @@ func TestSelectModeAndBulkActions(t *testing.T) {
 		t.Errorf("another org: %d", r.code)
 	}
 }
+
+var (
+	inputRe    = regexp.MustCompile(`<input ([^>]*)>`)
+	attrRe     = regexp.MustCompile(`([a-z-]+)(?:="([^"]*)")?`)
+	textareaRe = regexp.MustCompile(`(?s)<textarea [^>]*name="([^"]*)"[^>]*>(.*?)</textarea>`)
+	selectRe   = regexp.MustCompile(`(?s)<select [^>]*name="([^"]*)"[^>]*>(.*?)</select>`)
+	optionRe   = regexp.MustCompile(`<option value="([^"]*)"( selected)?`)
+)
+
+// postedAs reads the monitor form the way a browser submits it: checked
+// boxes only, no line breaks in inputs, CRLF from textareas.
+func postedAs(p page) url.Values {
+	form := p.body[strings.Index(p.body, `id="monitor-form"`):]
+	form = form[:strings.Index(form, "</form>")]
+	out := url.Values{}
+	for _, in := range inputRe.FindAllStringSubmatch(form, -1) {
+		at := map[string]string{}
+		for _, a := range attrRe.FindAllStringSubmatch(in[1], -1) {
+			at[a[1]] = html.UnescapeString(a[2])
+		}
+		_, checked := at["checked"]
+		_, disabled := at["disabled"]
+		if disabled || ((at["type"] == "radio" || at["type"] == "checkbox") && !checked) {
+			continue
+		}
+		out.Add(at["name"], strings.NewReplacer("\r", "", "\n", "").Replace(at["value"]))
+	}
+	for _, ta := range textareaRe.FindAllStringSubmatch(form, -1) {
+		v := strings.ReplaceAll(html.UnescapeString(ta[2]), "\r\n", "\n")
+		out.Set(ta[1], strings.ReplaceAll(v, "\n", "\r\n"))
+	}
+	for _, sel := range selectRe.FindAllStringSubmatch(form, -1) {
+		opts := optionRe.FindAllStringSubmatch(sel[2], -1)
+		out.Set(sel[1], html.UnescapeString(opts[0][1]))
+		for _, o := range opts {
+			if o[2] != "" {
+				out.Set(sel[1], html.UnescapeString(o[1]))
+			}
+		}
+	}
+	return out
+}
+
+// TestEditFormKeepsWhatItDoesNotShow saves monitors made by apply or the
+// API: an unchanged save must change nothing, and an edit only its field.
+func TestEditFormKeepsWhatItDoesNotShow(t *testing.T) {
+	pull := func(p domain.PullSpec) *domain.PullSpec { return &p }
+	cases := map[string]struct {
+		m     domain.Monitor
+		field string
+		value string
+		check func(m *domain.Monitor) bool
+	}{
+		"http-body": {
+			m: domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Method: "POST", Body: "{\"q\": 1}\n",
+				Headers: map[string]string{"X-A": "1", "X-B": "2"}, ExpectBody: &domain.ExpectBody{Contains: "ok\nfine", NotContains: "error"}}})},
+			field: "contains", value: "fine",
+			check: func(m *domain.Monitor) bool {
+				h := m.Pull.HTTP
+				return h.Body == "{\"q\": 1}\n" && h.ExpectBody.Contains == "fine" && h.ExpectBody.NotContains == "error" && len(h.Headers) == 2
+			},
+		},
+		"http-no-match": {
+			m:     domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Body: "b", ExpectBody: &domain.ExpectBody{Contains: "a", NotContains: "b"}}})},
+			field: "body_match", value: "none",
+			check: func(m *domain.Monitor) bool { return m.Pull.HTTP.ExpectBody.IsZero() && m.Pull.HTTP.Body == "b" },
+		},
+		"http-number": {
+			m:     domain.Monitor{Kind: domain.KindHTTP, Pull: pull(domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", ExpectBody: &domain.ExpectBody{JSONPath: &domain.JSONPathExpect{Path: "$.n", Equals: 5.0}}}})},
+			field: "jsonpath", value: "$.m",
+			check: func(m *domain.Monitor) bool {
+				jp := m.Pull.HTTP.ExpectBody.JSONPath
+				return jp.Path == "$.m" && jp.Equals == 5.0
+			},
+		},
+		"tcp-send": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 6379, Send: "PING\r\n", Expect: "+PONG\r\n"}})},
+			field: "send", value: "AUTH x\r\nPING\r\n",
+			check: func(m *domain.Monitor) bool {
+				return m.Pull.TCP.Send == "AUTH x\r\nPING\r\n" && m.Pull.TCP.Expect == "+PONG\r\n"
+			},
+		},
+		"tcp-lf": {
+			m:     domain.Monitor{Kind: domain.KindTCP, Pull: pull(domain.PullSpec{TCP: &domain.TCPCheck{Host: "db.lan", Port: 6379, Send: "PING\n"}})},
+			field: "port", value: "6380",
+			check: func(m *domain.Monitor) bool { return m.Pull.TCP.Send == "PING\n" && m.Pull.TCP.Port == 6380 },
+		},
+		"beat-methods": {
+			m:     domain.Monitor{Kind: domain.KindHeartbeat, Heartbeat: &domain.HeartbeatSpec{Schedule: domain.Schedule{Period: domain.MustDuration("1h")}, Methods: []string{"GET", "POST"}, BodyLimit: 1500}},
+			field: "grace", value: "10m",
+			check: func(m *domain.Monitor) bool {
+				return len(m.Heartbeat.Methods) == 2 && m.Heartbeat.BodyLimit == 1500 && m.Heartbeat.Grace.String() == "10m"
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			m := tc.m
+			m.Slug, m.Name = name, name
+			if _, err := e.svc.CreateMonitor(ctx, e.scope, &m); err != nil {
+				t.Fatal(err)
+			}
+			spec := func() (string, *domain.Monitor) {
+				got, err := e.svc.MonitorBySlug(ctx, e.scope, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := got.SpecJSON()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw), got
+			}
+			before, _ := spec()
+			path := projPath + "/m/" + name + "/edit"
+			form := postedAs(e.get(path, false))
+			if r := e.post(path, form, true); r.code != 204 {
+				t.Fatalf("save: %d %s", r.code, r.body)
+			}
+			if after, _ := spec(); after != before {
+				t.Errorf("an unchanged save changed the spec\nbefore %s\nafter  %s", before, after)
+			}
+			form.Set(tc.field, tc.value)
+			if tc.field == "body_match" {
+				form.Del("contains")
+			}
+			if r := e.post(path, form, true); r.code != 204 {
+				t.Fatalf("edit: %d %s", r.code, r.body)
+			}
+			if after, got := spec(); !tc.check(got) {
+				t.Errorf("after editing %s: %s", tc.field, after)
+			}
+		})
+	}
+	// the live preview shows the kept fields too
+	e := newEnv(t)
+	m := cases["http-body"].m
+	m.Slug, m.Name = "api", "API"
+	if _, err := e.svc.CreateMonitor(context.Background(), e.scope, &m); err != nil {
+		t.Fatal(err)
+	}
+	form := postedAs(e.get(projPath+"/m/api/edit", false))
+	e.post(projPath+"/m/api/preview", form, true).has(t, "not_contains", "body:")
+}
