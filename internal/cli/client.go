@@ -95,17 +95,14 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, in, out any) ([
 		fmt.Fprintf(c.Log, "< %s (%d bytes)\n", resp.Status, len(raw))
 	}
 	if resp.StatusCode >= 400 {
+		code := ExitUser
+		// a rate limit passes by itself, as for pings (PingError)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+			code = ExitServer
+		}
 		var p Problem
 		if json.Unmarshal(raw, &p) == nil && p.Title != "" {
-			code := ExitUser
-			if resp.StatusCode >= 500 {
-				code = ExitServer
-			}
 			return raw, &ExitError{Code: code, Err: &p}
-		}
-		code := ExitUser
-		if resp.StatusCode >= 500 {
-			code = ExitServer
 		}
 		return raw, &ExitError{Code: code, Err: fmt.Errorf("%s returned %s", url, resp.Status)}
 	}

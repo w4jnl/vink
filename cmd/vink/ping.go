@@ -28,6 +28,8 @@ type pingFlags struct {
 	clientFlags
 	key string
 	url string
+	// found is what target resolved, kept for the command's next ping.
+	found *pingAddr
 }
 
 func (f *pingFlags) add(cmd *cobra.Command) {
@@ -36,30 +38,50 @@ func (f *pingFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.url, "ping-url", "", "where pings go: a ping URL up to the key, ending in /ping/ (env VINK_PING_URL; default: the server's)")
 }
 
-// pingTarget resolves the ping base (ending in /ping/) and the ping key.
-// A ping key from --ping-key or VINK_PING_KEY is used as it is; otherwise
-// the API key fetches it from /me once and the context caches it.
-// --ping-url or VINK_PING_URL, when set, is where the pings go either way.
-// The ping module checks both when the client is made.
-func pingTarget(cmd *cobra.Command, f *pingFlags) (string, string, error) {
+// pingAddr is where pings go and the ping key they carry.
+type pingAddr struct {
+	base, key string
+	// cached: the key comes from the contexts file, so it may have been
+	// rotated since.
+	cached bool
+}
+
+// target resolves the ping base (ending in /ping/) and the ping key, once
+// per command. A ping key from --ping-key or VINK_PING_KEY is used as it
+// is; otherwise the API key fetches it from /me once and the context
+// caches it; fresh asks /me again whatever is cached. --ping-url or
+// VINK_PING_URL, when set, is where the pings go either way. The ping
+// module checks both when the client is made.
+func (f *pingFlags) target(ctx context.Context, cmd *cobra.Command, fresh bool) (pingAddr, error) {
+	if f.found != nil && !fresh {
+		return *f.found, nil
+	}
+	t, err := f.lookUp(ctx, cmd, fresh)
+	if err == nil {
+		f.found = &t
+	}
+	return t, err
+}
+
+func (f *pingFlags) lookUp(ctx context.Context, cmd *cobra.Command, fresh bool) (pingAddr, error) {
 	base := firstSet(f.url, os.Getenv("VINK_PING_URL"))
 	if key := firstSet(f.key, os.Getenv("VINK_PING_KEY")); key != "" {
 		if base == "" {
 			b, err := f.serverPingBase()
 			if err != nil {
-				return "", "", err
+				return pingAddr{}, err
 			}
 			base = b
 		}
-		return base, key, nil
+		return pingAddr{base: base, key: key}, nil
 	}
 	c, cfg, res, _, err := f.connect(cmd)
 	if err != nil {
-		return "", "", err
+		return pingAddr{}, err
 	}
-	if !res.FromEnv {
-		if ctx := cfg.Contexts[res.Name]; ctx.PingBase != "" && ctx.PingKey != "" {
-			return firstSet(base, ctx.PingBase), ctx.PingKey, nil
+	if !res.FromEnv && !fresh {
+		if saved := cfg.Contexts[res.Name]; saved.PingBase != "" && saved.PingKey != "" {
+			return pingAddr{base: firstSet(base, saved.PingBase), key: saved.PingKey, cached: true}, nil
 		}
 	}
 	var me struct {
@@ -68,27 +90,53 @@ func pingTarget(cmd *cobra.Command, f *pingFlags) (string, string, error) {
 			PingBase string `json:"ping_base"`
 		} `json:"project"`
 	}
-	if err := c.Do(cmd.Context(), "GET", "/me", nil, &me); err != nil {
-		return "", "", err
+	if err := c.Do(ctx, "GET", "/me", nil, &me); err != nil {
+		return pingAddr{}, err
 	}
 	if me.Project == nil || me.Project.PingKey == "" {
-		return "", "", cli.UserError("this API key cannot see the ping key; a read-only key cannot ping. Set VINK_PING_KEY to ping with the ping key alone")
+		return pingAddr{}, cli.UserError("this API key cannot see the ping key; a read-only key cannot ping. Set VINK_PING_KEY to ping with the ping key alone")
 	}
 	if !res.FromEnv {
-		ctx := cfg.Contexts[res.Name]
-		ctx.PingBase, ctx.PingKey = me.Project.PingBase, me.Project.PingKey
-		cfg.Contexts[res.Name] = ctx
+		saved := cfg.Contexts[res.Name]
+		saved.PingBase, saved.PingKey = me.Project.PingBase, me.Project.PingKey
+		cfg.Contexts[res.Name] = saved
 		if err := cfg.Save(); err != nil {
 			fmt.Fprintln(cmd.ErrOrStderr(), "warning: could not cache the ping key:", err)
 		}
 	}
-	return firstSet(base, me.Project.PingBase), me.Project.PingKey, nil
+	return pingAddr{base: firstSet(base, me.Project.PingBase), key: me.Project.PingKey}, nil
 }
 
-// client makes the ping module's client for these flags; opts tune it
-// for one use.
-func (f *pingFlags) client(cmd *cobra.Command, base, key string, opts ...ping.Option) (*ping.Client, error) {
-	return cli.PingClient(base, key, f.g.debug, cmd.ErrOrStderr(), opts...)
+// send finds the ping address and key and hands fn the ping module's
+// client for them; opts tune it for one use. When the server does not
+// know a cached key, it may have been rotated: /me is asked once more,
+// and fn runs again if the key or the address is another one now. An
+// error from before a ping was sent is a *cli.ExitError.
+func (f *pingFlags) send(ctx context.Context, cmd *cobra.Command, fn func(*ping.Client) error, opts ...ping.Option) error {
+	try := func(t pingAddr) error {
+		pc, err := cli.PingClient(t.base, t.key, f.g.debug, cmd.ErrOrStderr(), opts...)
+		if err != nil {
+			return err
+		}
+		return fn(pc)
+	}
+	t, err := f.target(ctx, cmd, false)
+	if err != nil {
+		var ee *cli.ExitError
+		if !errors.As(err, &ee) {
+			err = cli.UserError("%w", err) // the contexts file cannot be read
+		}
+		return err
+	}
+	err = try(t)
+	if !t.cached || !errors.Is(err, ping.ErrNotFound) {
+		return err
+	}
+	now, lookupErr := f.target(ctx, cmd, true)
+	if lookupErr != nil || (now.key == t.key && now.base == t.base) {
+		return err
+	}
+	return try(now)
 }
 
 // serverPingBase is where pings go when only a ping key is given: the
@@ -245,14 +293,6 @@ exists keeps its own settings.`,
 			if err != nil {
 				return err
 			}
-			base, key, err := pingTarget(cmd, f)
-			if err != nil {
-				return err
-			}
-			pc, err := f.client(cmd, base, key)
-			if err != nil {
-				return err
-			}
 			var opts []ping.PingOption
 			if msg != "" {
 				opts = append(opts, ping.Msg(msg))
@@ -271,18 +311,24 @@ exists keeps its own settings.`,
 				}
 				opts = append(opts, ping.Body(tw.Bytes()))
 			}
-			m, ctx := pc.Monitor(args[0]), cmd.Context()
-			switch {
-			case start:
-				err = m.Start(ctx, opts...)
-			case fail:
-				err = m.Fail(ctx, opts...)
-			case logNote:
-				err = m.Log(ctx, "", opts...)
-			case cmd.Flags().Changed("exit"):
-				err = m.Exit(ctx, exitCode, opts...)
-			default:
-				err = m.Success(ctx, opts...)
+			ctx := cmd.Context()
+			err = f.send(ctx, cmd, func(pc *ping.Client) error {
+				m := pc.Monitor(args[0])
+				switch {
+				case start:
+					return m.Start(ctx, opts...)
+				case fail:
+					return m.Fail(ctx, opts...)
+				case logNote:
+					return m.Log(ctx, "", opts...)
+				case cmd.Flags().Changed("exit"):
+					return m.Exit(ctx, exitCode, opts...)
+				}
+				return m.Success(ctx, opts...)
+			})
+			var ee *cli.ExitError
+			if errors.As(err, &ee) {
+				return err // no ping was sent
 			}
 			if err != nil {
 				return cli.PingError(err)
@@ -333,6 +379,9 @@ func (t *tailWriter) Bytes() []byte {
 	return append([]byte(nil), t.buf.Bytes()...)
 }
 
+// startBudget is how long vink run lets its start ping hold the command up.
+const startBudget = 5 * time.Second
+
 func newRunCmd(g *globals) *cobra.Command {
 	f := &pingFlags{clientFlags: clientFlags{g: g}}
 	cf := &createFlags{}
@@ -343,8 +392,10 @@ func newRunCmd(g *globals) *cobra.Command {
 		Long: `vink run wraps a job: it sends /start, runs the command with stdout and
 stderr passed through, then sends /<exit code> with the last bytes of
 output as the body, and exits with the command's exit code. When the
-server cannot be reached the command still runs. It finds the ping key
-and the address as vink ping does: --ping-key or VINK_PING_KEY with
+server cannot be reached or fails, the command still runs; a mistake,
+such as an unknown context or a refused API key, ends vink run before
+the command starts. It finds the ping key and the address as vink ping
+does: --ping-key or VINK_PING_KEY with
 --ping-url or VINK_PING_URL needs no API key. --create and its settings
 make the monitor as vink ping does.`,
 		Args: cobra.MinimumNArgs(2),
@@ -357,21 +408,6 @@ make the monitor as vink ping does.`,
 			if create != nil {
 				withCreate = append(withCreate, create)
 			}
-			base, key, err := pingTarget(cmd, f)
-			if err != nil {
-				return err
-			}
-			// the start must not hold the job up while vink is away: one
-			// short try; the finish gets the module's retries
-			starter, err := f.client(cmd, base, key, ping.WithAttempts(1), ping.WithTimeout(5*time.Second))
-			if err != nil {
-				return err
-			}
-			pc, err := f.client(cmd, base, key, ping.WithBodyLimit(max(tail, 0)))
-			if err != nil {
-				return err
-			}
-			run := pc.Monitor(args[0]).NewRun()
 			ctx := cmd.Context()
 			// Ctrl-C and SIGTERM cancel ctx; how the command ended is
 			// reported all the same
@@ -381,8 +417,31 @@ make the monitor as vink ping does.`,
 					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s ping failed: %v\n", what, cli.PingError(err))
 				}
 			}
-			startErr := starter.Monitor(args[0]).Start(ctx, append([]ping.PingOption{ping.RunID(run.ID())}, withCreate...)...)
+			// the start must not hold the job up while vink is away: one
+			// short try, looking the ping key up included
+			var rid string
+			startCtx, cancel := context.WithTimeout(ctx, startBudget)
+			startErr := f.send(startCtx, cmd, func(pc *ping.Client) error {
+				m := pc.Monitor(args[0])
+				if rid == "" {
+					rid = m.NewRun().ID()
+				}
+				return m.Start(startCtx, append([]ping.PingOption{ping.RunID(rid)}, withCreate...)...)
+			}, ping.WithAttempts(1))
+			cancel()
+			var ee *cli.ExitError
+			if errors.As(startErr, &ee) && ee.Code == cli.ExitUser {
+				return startErr
+			}
 			warn("start", startErr)
+			// the finish gets the module's retries, and looks the ping key
+			// up again when the start could not
+			finish := func(send func(m *ping.Monitor, opts ...ping.PingOption) error, opts ...ping.PingOption) {
+				warn("finish", f.send(after, cmd, func(pc *ping.Client) error {
+					return send(pc.Monitor(args[0]), append(opts, ping.RunID(rid))...)
+				}, ping.WithBodyLimit(max(tail, 0))))
+			}
+			fail := func(m *ping.Monitor, opts ...ping.PingOption) error { return m.Fail(after, opts...) }
 			if startErr == nil {
 				cf.noteExisting(cmd, args[0])
 			}
@@ -398,11 +457,11 @@ make the monitor as vink ping does.`,
 			signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 			defer signal.Stop(sigs)
 			if ctx.Err() != nil {
-				warn("finish", run.Fail(after, ping.Msg("stopped before "+args[1]+" started")))
+				finish(fail, ping.Msg("stopped before "+args[1]+" started"))
 				return cli.UserError("stopped before %s started", args[1])
 			}
 			if err := child.Start(); err != nil {
-				warn("finish", run.Fail(after, ping.Msg("could not start: "+err.Error())))
+				finish(fail, ping.Msg("could not start: "+err.Error()))
 				return cli.UserError("start %s: %v", args[1], err)
 			}
 			done := make(chan error, 1)
@@ -429,7 +488,8 @@ make the monitor as vink ping does.`,
 			}
 			// with --create the finish makes the monitor too, when the
 			// start could not
-			warn("finish", run.Exit(after, code, append([]ping.PingOption{ping.Body(tw.Bytes())}, withCreate...)...))
+			finish(func(m *ping.Monitor, opts ...ping.PingOption) error { return m.Exit(after, code, opts...) },
+				append([]ping.PingOption{ping.Body(tw.Bytes())}, withCreate...)...)
 			if code != 0 {
 				return &cli.ExitError{Code: code, Err: fmt.Errorf("%s exited with %d", args[1], code)}
 			}
