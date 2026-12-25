@@ -3037,3 +3037,57 @@ func TestPollsBringTheirCounts(t *testing.T) {
 		t.Error("partials belong to the polls only")
 	}
 }
+
+// TestEditFormSwitchKeepsWhatWasTyped: "Match the body" and "Run from" load
+// the form again for other fields; everything typed so far comes back.
+func TestEditFormSwitchKeepsWhatWasTyped(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := domain.Monitor{Slug: "api", Name: "API", Kind: domain.KindHTTP, Pull: &domain.PullSpec{HTTP: &domain.HTTPCheck{URL: "https://x.example", Body: "b", ExpectBody: &domain.ExpectBody{Contains: "fine"}}}}
+	if _, err := e.svc.CreateMonitor(ctx, e.scope, &m); err != nil {
+		t.Fatal(err)
+	}
+	path := projPath + "/m/api/edit"
+	form := postedAs(e.get(path, true))
+	form.Set("name", "Typed name")
+	form.Set("interval", "zz") // not valid yet: kept, and no error before a save
+	form.Set("headers", "X-A: 1\r\nX-B: 2")
+	form.Del("verify_tls")
+	form.Set("body_match", "jsonpath")
+	p := e.get(path+"?"+form.Encode(), true)
+	p.has(t, `name="body_match" value="jsonpath" checked`, `id="jsonpath"`, `<details class="vk-details" open><summary><span class="vk-details__title">Advanced</span>`)
+	if strings.Contains(p.body, `aria-invalid="true"`) {
+		t.Error("a switch is not a submit")
+	}
+	got := postedAs(p)
+	for k, want := range map[string]string{"name": "Typed name", "slug": "api", "interval": "zz", "headers": "X-A: 1\r\nX-B: 2", "verify_tls": "", "follow_redirects": "1"} {
+		if got.Get(k) != want {
+			t.Errorf("%s: %q, want %q", k, got.Get(k), want)
+		}
+	}
+	// switched back, the field that was away has its stored value again
+	got.Set("body_match", "contains")
+	got.Set("location", "labels")
+	got.Set("interval", "2m")
+	p = e.get(path+"?"+got.Encode(), true)
+	p.has(t, `id="labels"`)
+	got = postedAs(p)
+	if got.Get("contains") != "fine" || got.Get("name") != "Typed name" || got.Get("location") != "labels" {
+		t.Errorf("after the second switch: %v", got)
+	}
+	// the result saves, with what the form never shows
+	got.Set("labels", "site=dc1")
+	if r := e.post(path, got, true); r.code != 204 {
+		t.Fatalf("save: %d %s", r.code, r.body)
+	}
+	saved, err := e.svc.MonitorBySlug(ctx, e.scope, "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := saved.Pull.HTTP; saved.Name != "Typed name" || h.Body != "b" || h.ExpectBody.Contains != "fine" || len(h.Headers) != 2 || h.Verify() || saved.Pull.Location != "site=dc1" {
+		t.Errorf("saved: %q %+v %q", saved.Name, h, saved.Pull.Location)
+	}
+	if r := e.get(strings.Replace(path, "/homelab/", "/acme/", 1)+"?name=x", true); r.code != 404 {
+		t.Errorf("across tenants: %d", r.code)
+	}
+}

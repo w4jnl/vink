@@ -1592,8 +1592,29 @@ func (h *Web) editMonitor(c *reqCtx) error {
 		return err
 	}
 	f := h.formFromMonitor(c, m)
+	if q := c.r.URL.Query(); q.Has("name") {
+		m = h.switchedForm(c, m, q, &f)
+	}
 	h.fillHints(c, &f, m)
 	return h.renderForm(c, http.StatusOK, f)
+}
+
+// switchedForm fills f with what was typed when a choice in the form asks
+// for other fields. A field that was not on screen shows its stored value.
+func (h *Web) switchedForm(c *reqCtx, cur *domain.Monitor, q url.Values, f *formData) *domain.Monitor {
+	for k, v := range f.Values {
+		// an unticked box is sent as nothing at all
+		if !q.Has(k) && k != "follow_redirects" && k != "verify_tls" {
+			q.Set(k, v)
+		}
+	}
+	q.Set("kind", string(cur.Kind))
+	q.Set("slug", cur.Slug)
+	m := parseMonitorForm(q, f)
+	f.Errors = map[string]string{} // a switch is not a submit
+	f.AdvancedOpen = true          // that is where the choices are
+	h.keepUnshown(c, cur, m)
+	return m
 }
 
 func (h *Web) updateMonitor(c *reqCtx) error {
