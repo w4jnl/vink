@@ -1139,11 +1139,11 @@ func (h *Web) windowHints(c *reqCtx, p *panelData, w *domain.Maintenance) {
 	} else {
 		p.Values["from_placeholder"], p.Values["to_placeholder"] = c.now.In(h.location(c, nil)).Format("2006-01-02 15:04"), c.now.In(h.location(c, nil)).Add(2*time.Hour).Format("2006-01-02 15:04")
 	}
-	who := "Every monitor records"
+	who := "Every monitor records as usual but does not alert or go down."
 	if w != nil && len(w.MatchTags) > 0 {
-		who = "Monitors tagged " + strings.Join(w.MatchTags, ", ") + " record"
+		who = "Monitors tagged " + strings.Join(w.MatchTags, ", ") + " record as usual but do not alert or go down."
 	}
-	p.NextHint = "Times are in " + p.Values["timezone"] + ". " + who + " as usual but do not alert or go down."
+	p.NextHint = "Times are in " + p.Values["timezone"] + ". " + who
 	if w == nil {
 		return
 	}
@@ -1151,9 +1151,9 @@ func (h *Web) windowHints(c *reqCtx, p *panelData, w *domain.Maintenance) {
 	probe.Normalize()
 	loc := probe.Location()
 	if until, active := probe.ActiveAt(c.now); active {
-		p.NextHint = "Active until " + relDay(until, c.now, loc) + ". " + who + " as usual but do not alert or go down."
+		p.NextHint = "Active until " + relDay(until, c.now, loc) + ". " + who
 	} else if start, end, ok := probe.Occurrence(c.now); ok {
-		p.NextHint = "Next: " + relDay(start, c.now, loc) + "–" + end.In(loc).Format("15:04") + ". " + who + " as usual but do not alert or go down."
+		p.NextHint = "Next: " + relDay(start, c.now, loc) + "–" + end.In(loc).Format("15:04") + ". " + who
 	}
 }
 

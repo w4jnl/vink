@@ -163,6 +163,36 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/settings/ping-key/rotate", h.project(h.rotatePingKey))
 }
 
+// NotFoundPages serves mux, with vink's own 404 page for an address that
+// no route knows. The API, pings and metrics keep their plain answers, as
+// does a method a route does not take.
+func (h *Web) NotFoundPages(mux *http.ServeMux) http.Handler {
+	page := h.public(func(*reqCtx) error { return domain.NotFound("page") })
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && !plainPath(r.URL.Path) {
+			post := *r
+			post.Method = http.MethodPost
+			_, known := mux.Handler(r)
+			_, posts := mux.Handler(&post)
+			if known == "" && posts == "" {
+				page.ServeHTTP(w, r)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// plainPath reports whether machines read what lives at p.
+func plainPath(p string) bool {
+	for _, root := range []string{"/api", "/ping", "/metrics"} {
+		if p == root || strings.HasPrefix(p, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // reqCtx is what every handler gets.
 type reqCtx struct {
 	w         http.ResponseWriter

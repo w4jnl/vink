@@ -108,7 +108,7 @@ func newEnvWith(t *testing.T, authCfg config.Auth, prefix string) *env {
 	e.web.SetClock(func() time.Time { return e.now })
 	mux := http.NewServeMux()
 	e.web.Mount(mux)
-	e.srv = middleware.Chain(e.web.CustomDomains(middleware.MountUnder(prefix, mux), mux), middleware.RequestID)
+	e.srv = middleware.Chain(e.web.CustomDomains(middleware.MountUnder(prefix, e.web.NotFoundPages(mux)), mux), middleware.RequestID)
 
 	if !authCfg.Local.Enabled {
 		return e
@@ -2987,5 +2987,28 @@ func TestSearchOutsideMonitors(t *testing.T) {
 	}
 	for _, path := range []string{projPath + "/incidents", projPath + "/settings/channels", projPath + "/m/job/history", "/account"} {
 		e.get(path, false).has(t, plain)
+	}
+}
+
+// TestUnknownAddresses: people get the 404 page, machines a plain answer.
+func TestUnknownAddresses(t *testing.T) {
+	e := newEnvPrefix(t, "/vink")
+	styled := []string{`<h1>Not found</h1>`, `<link rel="stylesheet" href="/vink/static/`, `href="/vink/"`}
+	for _, path := range []string{"/nope", "/o/homelab/p/prod/nope", "/s/nope", "/apis"} {
+		for _, signedIn := range []bool{true, false} {
+			p := e.do("GET", "/vink"+path, nil, false, signedIn)
+			if p.code != 404 || !strings.HasPrefix(p.hdr.Get("Content-Type"), "text/html") {
+				t.Errorf("%s: %d %s", path, p.code, p.hdr.Get("Content-Type"))
+			}
+			p.has(t, styled...)
+		}
+	}
+	for path, code := range map[string]int{"/api/v1/nope": 404, "/ping/nope": 404, "/metrics": 404, "/static/nope": 404, "/s/nope/badge/x.svg": 404, "/o/homelab/p/prod/m/x/pause": 405} {
+		if p := e.do("GET", "/vink"+path, nil, false, true); p.code != code || strings.Contains(p.body, "<html") {
+			t.Errorf("%s: %d %s", path, p.code, p.body)
+		}
+	}
+	if p := e.do("POST", "/vink/nope", nil, false, true); p.code != 404 || strings.Contains(p.body, "<html") {
+		t.Errorf("post: %d %s", p.code, p.body)
 	}
 }
