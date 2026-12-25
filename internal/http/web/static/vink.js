@@ -210,6 +210,15 @@
   htmx.config.morphIgnore.push('open');
   htmx.config.morphSkip += ', .vk-obsrow[open]';
 
+  // A tab in the background polls once a minute, which keeps the favicon
+  // honest. htmx could filter this in hx-trigger, but its filters need eval
+  // and the Content-Security-Policy forbids that.
+  document.addEventListener('every', function (e) {
+    var now = Date.now();
+    if (document.visibilityState === 'hidden' && now - (e.target.__polled || 0) < 55000) e.stopImmediatePropagation();
+    else e.target.__polled = now;
+  }, true);
+
   // One error Notice for a request that failed, above what was being done:
   // the page keeps what it showed, a form keeps what was typed. vink sends
   // the Notice itself; anything else (a proxy's error page, no answer at

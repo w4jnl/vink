@@ -61,6 +61,10 @@ updates this file first. Dates are the tag dates.
   the form. A refresh no longer closes the observation you read, moves the focus or resets the
   Incidents filters, and counts, chips, badge and favicon follow the list. Search works from every
   page, Copy works over plain HTTP, and a double-click no longer confirms a delete.
+- **Web: hidden tabs poll once a minute.** They were meant to stop, but kept the full pace.
+- **Recovery during maintenance.** If a monitor went down before a maintenance window and recovers
+  inside it, the recovery is now sent, so the alert does not stay open.
+- **Owners.** Only owners and instance admins can demote or remove an owner; org admins no longer can.
 - **Web: easier to use by keyboard, screen reader and phone.** Focus follows the drawer and goes to
   the first wrong field, list rows name their state, tab titles name the page, and the user menu
   fits a phone. Unknown addresses show vink's own "Not found" page.

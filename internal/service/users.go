@@ -193,7 +193,7 @@ func (s *Service) SetInstanceAdmin(ctx context.Context, sc domain.Scope, subject
 
 // keepLastInstanceAdmin refuses to demote or disable the only active
 // instance admin, whoever asks: a person, a key or the CLI. Like
-// keepLastOwner it runs in the transaction of the change.
+// guardOwner it runs in the transaction of the change.
 func keepLastInstanceAdmin(ctx context.Context, q *db.Queries, u *domain.User) error {
 	if !u.InstanceAdmin || u.Disabled() {
 		return nil
@@ -452,7 +452,7 @@ func (s *Service) SetMembership(ctx context.Context, sc domain.Scope, userID, or
 	}
 	return s.db.Tx(ctx, func(q *db.Queries) error {
 		if role != domain.RoleOwner {
-			if err := keepLastOwner(ctx, q, userID, orgID); err != nil {
+			if err := guardOwner(ctx, q, sc, userID, orgID); err != nil {
 				return err
 			}
 		}
@@ -482,7 +482,7 @@ func (s *Service) RemoveMembership(ctx context.Context, sc domain.Scope, userID,
 		return err
 	}
 	err = s.db.Tx(ctx, func(q *db.Queries) error {
-		if err := keepLastOwner(ctx, q, userID, orgID); err != nil {
+		if err := guardOwner(ctx, q, sc, userID, orgID); err != nil {
 			return err
 		}
 		n, err := q.DeleteMembership(ctx, db.DeleteMembershipParams{UserID: userID, OrgID: orgID})
@@ -503,13 +503,17 @@ func (s *Service) RemoveMembership(ctx context.Context, sc domain.Scope, userID,
 	return nil
 }
 
-// keepLastOwner refuses to demote or remove the only owner of an org. It
+// guardOwner lets only owners and instance admins demote or remove an
+// owner, and nobody the only owner of an org. It
 // runs in the transaction of the change, so two changes cannot both count
 // the other's owner.
-func keepLastOwner(ctx context.Context, q *db.Queries, userID, orgID string) error {
+func guardOwner(ctx context.Context, q *db.Queries, sc domain.Scope, userID, orgID string) error {
 	cur, err := q.GetMembership(ctx, db.GetMembershipParams{UserID: userID, OrgID: orgID})
 	if err != nil || cur.Role != string(domain.RoleOwner) {
 		return nil // not a member, or not an owner: nothing to protect
+	}
+	if !sc.InstanceAdmin && !sc.CanOwnOrg() {
+		return validation("role", "only an owner can demote or remove an owner")
 	}
 	members, err := q.ListMembershipsForOrg(ctx, orgID)
 	if err != nil {

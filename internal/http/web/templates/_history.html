@@ -1,4 +1,4 @@
-{{define "history-head"}}<div id="history-head" class="vk-section" hx-get="{{.PollPath}}" hx-trigger="every 10s [document.visibilityState=='visible']" hx-swap="outerMorph">
+{{define "history-head"}}<div id="history-head" class="vk-section" hx-get="{{.PollPath}}" hx-trigger="every 10s" hx-swap="outerMorph">
 <div class="vk-main__head"><h1>{{.Name}} <span class="vk-row__slug">{{.Slug}}</span></h1><span class="vk-main__actions">{{if and .Pull (not .Paused)}}{{button (dict "Label" "Check now" "Type" "submit" "Attrs" (attrs "form" "check-form"))}}{{end}}{{if .Paused}}{{button (dict "Label" "Resume" "Type" "submit" "Attrs" (attrs "form" "resume-form"))}}{{else}}{{button (dict "Label" "Pause" "Type" "submit" "Attrs" (attrs "form" "pause-form"))}}{{end}}{{button (dict "Label" "Edit" "Href" (print .Path "/edit"))}}{{button (dict "Label" "Back" "Href" .Path "Attrs" (attrs "data-drawer-close" "1"))}}</span></div>
 <div class="vk-inline vk-inline--flush">{{statebadge .Badge}}{{range .Tags}}{{tag .}}{{end}}</div>
 <p class="vk-field__hint">{{.Summary}}</p>

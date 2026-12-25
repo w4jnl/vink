@@ -289,8 +289,8 @@ func (s *Service) persistDecision(ctx context.Context, q *db.Queries, m *domain.
 	if q == nil {
 		return errNoTx
 	}
-	// A monitor inside a maintenance window records but never goes down
-	// and never alerts; a heartbeat held back is looked at again when the
+	// A monitor inside a maintenance window records but never goes down,
+	// and only the end of an earlier incident is sent; a heartbeat held back is looked at again when the
 	// window ends.
 	until, covered, err := s.coverage(ctx, q, m, now)
 	if err != nil {
@@ -365,7 +365,9 @@ func (s *Service) persistDecision(ctx context.Context, q *db.Queries, m *domain.
 	case domain.StateLate:
 		notify = true
 	}
-	if !notify || covered {
+	// An up is sent inside a window as well: a covered monitor never goes
+	// down, so the incident it closes was announced before the window began.
+	if !notify || (covered && d.To != domain.StateUp) {
 		return nil
 	}
 	return s.enqueueDeliveries(ctx, q, m, eventID, d.To, now)

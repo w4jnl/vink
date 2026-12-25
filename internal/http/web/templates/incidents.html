@@ -9,4 +9,4 @@ filters on screen. */}}
 <h2 class="vk-listhead">Open <span>{{.OpenCount}}</span></h2>
 <div class="vk-irows">{{range .Open}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>Nothing open</h3><p>An incident opens when a monitor goes down and closes when it comes back up.</p></div>{{end}}</div>
 <h2 class="vk-listhead">Resolved <span>{{.ResolvedCount}} in the last {{.PeriodLabel}}</span></h2>
-<div class="vk-irows">{{range .Resolved}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>No resolved incidents</h3><p>Nothing was resolved in this period.</p></div>{{end}}</div>{{if not .Noting}}<span class="vk-sr" hx-get="{{.MainPath}}" hx-trigger="every 15s [document.visibilityState=='visible']" hx-target="#incidents" hx-swap="innerMorph"></span>{{end}}{{end}}
+<div class="vk-irows">{{range .Resolved}}{{incidentrow .}}{{else}}<div class="vk-empty"><h3>No resolved incidents</h3><p>Nothing was resolved in this period.</p></div>{{end}}</div>{{if not .Noting}}<span class="vk-sr" hx-get="{{.MainPath}}" hx-trigger="every 15s" hx-target="#incidents" hx-swap="innerMorph"></span>{{end}}{{end}}
