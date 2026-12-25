@@ -2972,3 +2972,20 @@ func TestSignedOutAndFailedRequests(t *testing.T) {
 		}
 	}
 }
+
+// TestSearchOutsideMonitors: only a page with the list filters it in
+// place; elsewhere the search form is a plain one.
+func TestSearchOutsideMonitors(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("job")
+	live := regexp.MustCompile(`<form id="search-form"[^>]* hx-get=`)
+	plain := `<form id="search-form" class="vk-sr" method="get" action="` + projPath + `">`
+	for _, path := range []string{"", "/m/job", "/m/job/edit"} {
+		if p := e.get(projPath+path, false); !live.MatchString(p.body) {
+			t.Errorf("%s: the search does not filter as you type", path)
+		}
+	}
+	for _, path := range []string{projPath + "/incidents", projPath + "/settings/channels", projPath + "/m/job/history", "/account"} {
+		e.get(path, false).has(t, plain)
+	}
+}

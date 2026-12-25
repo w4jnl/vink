@@ -66,6 +66,7 @@ func (h *Web) listData(c *reqCtx) (monitorsData, error) {
 	}
 	d := monitorsData{base: h.baseFor(c, "Monitors", "monitors"), Total: len(all), PingBase: h.pingBase(), PingKey: h.pingKeyFor(c), NewPath: c.projectPath() + "/m/new"}
 	d.Query, d.FilterState, d.FilterTag = filter.Query, string(filter.State), filter.Tag
+	d.LiveSearch = true
 	counts := map[domain.State]int{}
 	tagCounts := map[string]int{}
 	for _, m := range all {

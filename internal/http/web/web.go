@@ -362,9 +362,12 @@ type base struct {
 	Query         string
 	FilterState   string
 	FilterTag     string
-	Down          bool
-	Fill          bool
-	Version       string
+	// LiveSearch is set where the monitor list is on the page, so the
+	// search filters it as you type; elsewhere Enter opens the list.
+	LiveSearch bool
+	Down       bool
+	Fill       bool
+	Version    string
 	// Menu and UserMenu are the top bar's popover panels.
 	Menu     ui.HTML
 	UserMenu ui.HTML
