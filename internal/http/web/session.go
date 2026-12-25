@@ -307,7 +307,7 @@ func (h *Web) code(c *reqCtx) error {
 		case errors.Is(err, domain.ErrNotFound):
 			http.Redirect(c.w, c.r, c.href("/login?code=expired"), http.StatusSeeOther)
 			return nil
-		case errors.Is(err, domain.ErrUnauthorized):
+		case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrRateLimited):
 			ch, cerr := h.authn.Challenge(c.r)
 			if cerr != nil {
 				http.Redirect(c.w, c.r, c.href("/login?code=expired"), http.StatusSeeOther)
@@ -319,7 +319,12 @@ func (h *Web) code(c *reqCtx) error {
 			if recovery {
 				data.Error = "That recovery code didn’t work. Each one works once."
 			}
-			return h.render(c, http.StatusUnauthorized, "login_code", "layout", data)
+			status := http.StatusUnauthorized
+			if errors.Is(err, domain.ErrRateLimited) {
+				data.Error = "Too many attempts. Wait a minute and try again."
+				status = http.StatusTooManyRequests
+			}
+			return h.render(c, status, "login_code", "layout", data)
 		}
 		return err
 	}

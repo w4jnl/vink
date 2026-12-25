@@ -86,6 +86,7 @@ type Authenticator struct {
 	groupRe    *regexp.Regexp
 	loginIP    *ratelimit.Limiter
 	loginUser  *ratelimit.Limiter
+	codeIP     *ratelimit.Limiter
 	now        func() time.Time
 	baseURL    string
 	// proxyRules and oidcRules map each provider's groups to roles.
@@ -108,7 +109,7 @@ type Authenticator struct {
 func New(svc *service.Service, cfg config.Auth, baseURL string, log *slog.Logger) (*Authenticator, error) {
 	a := &Authenticator{
 		svc: svc, cfg: cfg, log: log, baseURL: baseURL,
-		loginIP: ratelimit.New(10, 10), loginUser: ratelimit.New(5, 5),
+		loginIP: ratelimit.New(10, 10), loginUser: ratelimit.New(5, 5), codeIP: ratelimit.New(10, 10),
 		now: func() time.Time { return time.Now().UTC() },
 	}
 	if u, err := url.Parse(baseURL); err == nil {
@@ -548,6 +549,9 @@ func (a *Authenticator) CompleteChallenge(w http.ResponseWriter, r *http.Request
 	c, err := r.Cookie(ChallengeCookie)
 	if err != nil || c.Value == "" {
 		return nil, "", domain.NotFound("sign-in")
+	}
+	if ok, _ := a.codeIP.Allow(middleware.ClientIP(r)); !ok {
+		return nil, "", domain.ErrRateLimited
 	}
 	ctx := r.Context()
 	res, err := a.svc.CompleteChallenge(ctx, c.Value, code)

@@ -1,0 +1,130 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/w4jnl/vink/internal/domain"
+	"github.com/w4jnl/vink/internal/totp"
+)
+
+// inParallel runs fn n times at once and waits.
+func inParallel(n int, fn func(i int)) {
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			fn(i)
+		}()
+	}
+	close(start)
+	wg.Wait()
+}
+
+func TestParallelCodesStayWithinTheLimit(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	u, err := f.svc.CreateLocalUser(ctx, f.admin, "race", "", "Race", "a long password", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := domain.Scope{UserID: u.ID, Actor: "user:race"}
+	setup, err := f.svc.BeginTOTP(ctx, sc, "race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := func(step int64) string {
+		c, err := totp.CodeAt(setup.Secret, step)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	step := totp.Step(f.clock.Now())
+	if _, err := f.svc.ConfirmTOTP(ctx, sc, code(step)); err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.svc.StartChallenge(ctx, u.ID, "", "", "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var judged atomic.Int32
+	inParallel(40, func(int) {
+		if _, err := f.svc.CompleteChallenge(ctx, id, "000000x"); errors.Is(err, domain.ErrUnauthorized) || errors.Is(err, ErrCodeLocked) {
+			judged.Add(1)
+		}
+	})
+	if n := judged.Load(); n != ChallengeAttempts {
+		t.Errorf("%d guesses were judged, want %d", n, ChallengeAttempts)
+	}
+	// one code, many challenges: it signs in once
+	ids := make([]string, 8)
+	for i := range ids {
+		if ids[i], err = f.svc.StartChallenge(ctx, u.ID, "", "", "/"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var in atomic.Int32
+	inParallel(len(ids), func(i int) {
+		if _, err := f.svc.CompleteChallenge(ctx, ids[i], code(step+1)); err == nil {
+			in.Add(1)
+		}
+	})
+	if in.Load() != 1 {
+		t.Errorf("one code signed in %d times", in.Load())
+	}
+}
+
+func TestLastOwnerAndAdminSurviveParallelDemotions(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var ids []string
+	for _, name := range []string{"o1", "o2"} {
+		u, err := f.svc.CreateLocalUser(ctx, f.admin, name, "", name, "a long password", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, u.ID)
+	}
+	org, err := f.svc.CreateOrg(ctx, f.admin, "raced", "Raced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := func() int {
+		n := 0
+		for _, id := range ids {
+			ms, err := f.svc.MembershipsForUser(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range ms {
+				if m.OrgID == org.ID && m.Role == domain.RoleOwner {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	for range 10 {
+		for _, id := range ids {
+			if err := f.svc.SetMembership(ctx, f.admin, id, org.ID, domain.RoleOwner); err != nil {
+				t.Fatal(err)
+			}
+		}
+		inParallel(2, func(i int) { _ = f.svc.SetMembership(ctx, f.admin, ids[i], org.ID, domain.RoleViewer) })
+		if owners() != 1 {
+			t.Fatalf("%d owners left, want 1", owners())
+		}
+	}
+	inParallel(2, func(i int) { _ = f.svc.SetInstanceAdmin(ctx, f.admin, []string{"o1", "o2"}[i], false) })
+	inParallel(2, func(i int) { _ = f.svc.SetUserDisabled(ctx, f.admin, ids[i], true) })
+	if n, err := f.svc.db.Read().CountActiveInstanceAdmins(ctx); err != nil || n < 1 {
+		t.Fatalf("%d active instance admins left (%v)", n, err)
+	}
+}

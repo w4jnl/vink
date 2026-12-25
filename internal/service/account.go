@@ -363,25 +363,33 @@ func (s *Service) CompleteChallenge(ctx context.Context, id, code string) (*Code
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.db.Read().GetUser(ctx, ch.UserID)
-	if err != nil {
-		return nil, notFoundIfNoRows(err, "user")
-	}
-	u := userFromRow(row)
-	if u.Disabled() {
-		_ = s.db.Write().DeleteLoginChallenge(ctx, id)
-		return nil, domain.ErrUnauthorized
-	}
-	secret, err := s.totpSecret(row)
-	if err != nil {
-		return nil, err
-	}
 	now := s.now()
-	res := &CodeResult{User: u, Next: ch.Next}
+	res := &CodeResult{Next: ch.Next}
 	// a wrong code must still commit the attempt count, so the outcome
 	// travels out of the transaction as a value, not as its error
 	var outcome error
 	err = s.db.Tx(ctx, func(q *db.Queries) error {
+		// Count first and read the user here: parallel tries then take
+		// turns, so none gets past the limit or reuses a code. No row means
+		// another try closed the challenge.
+		attempts, err := q.BumpLoginChallenge(ctx, id)
+		if err != nil {
+			return notFoundIfNoRows(err, "sign-in")
+		}
+		row, err := q.GetUser(ctx, ch.UserID)
+		if err != nil {
+			return notFoundIfNoRows(err, "user")
+		}
+		u := userFromRow(row)
+		res.User = u
+		if u.Disabled() {
+			outcome = domain.ErrUnauthorized
+			return q.DeleteLoginChallenge(ctx, id)
+		}
+		secret, err := s.totpSecret(row)
+		if err != nil {
+			return err
+		}
 		if step, ok := totp.Verify(secret, code, now, row.TotpLastStep); ok && row.TotpEnabledAt != nil {
 			res.Method = "totp"
 			if err := q.SetUserTOTPLastStep(ctx, db.SetUserTOTPLastStepParams{TotpLastStep: step, ID: u.ID}); err != nil {
@@ -412,10 +420,6 @@ func (s *Service) CompleteChallenge(ctx context.Context, id, code string) (*Code
 				res.Method, res.Left = "recovery", int(c.Unused)
 				return q.DeleteLoginChallenge(ctx, id)
 			}
-		}
-		attempts, err := q.BumpLoginChallenge(ctx, id)
-		if err != nil {
-			return err
 		}
 		outcome = domain.ErrUnauthorized
 		if attempts >= ChallengeAttempts {
