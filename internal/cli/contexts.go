@@ -158,7 +158,7 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.path, out, 0o600)
+	return WritePrivate(c.path, out) // it holds API keys
 }
 
 // Names lists contexts alphabetically.
@@ -224,10 +224,10 @@ type Resolved struct {
 	FromEnv bool
 }
 
-// Resolve picks VINK_SERVER and VINK_KEY when both are set, else the
-// named or current context.
+// Resolve picks the named context; without a name, VINK_SERVER and
+// VINK_KEY when both are set, else the current context.
 func (c *Config) Resolve(name string, env func(string) string) (Resolved, error) {
-	if s, k := env("VINK_SERVER"), env("VINK_KEY"); s != "" && k != "" {
+	if s, k := env("VINK_SERVER"), env("VINK_KEY"); name == "" && s != "" && k != "" {
 		return Resolved{Server: strings.TrimRight(s, "/"), Key: k, FromEnv: true}, nil
 	}
 	if name == "" {

@@ -89,6 +89,7 @@ type Service struct {
 	notifier        *notify.Registry
 	checker         *checks.Registry
 	checkNow        func(ctx context.Context, monitorID string) error
+	checkRuns       *checkRuns
 	metrics         *metrics.Metrics
 	agentCache      agentCache
 	agentPresence   func(agentID string) bool
@@ -109,7 +110,7 @@ func New(d *db.DB, bus *engine.Bus, log *slog.Logger, cfg Config) *Service {
 	if bus == nil {
 		bus = engine.NewBus()
 	}
-	s := &Service{db: d, sqlDB: d, bus: bus, log: log, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, keyring: cfg.Keyring, policy: &policyHolder{}}
+	s := &Service{db: d, sqlDB: d, bus: bus, log: log, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, keyring: cfg.Keyring, policy: &policyHolder{}, checkRuns: newCheckRuns()}
 	if s.keyring == nil {
 		var key [32]byte
 		if _, err := rand.Read(key[:]); err != nil {

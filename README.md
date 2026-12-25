@@ -307,13 +307,13 @@ admin › API keys or with `vink admin key create`).
 | `vink serve` | runs the server: migrations, scheduler, dispatcher and HTTP; `--print-config` shows the effective config |
 | `vink agent --server … --token …` | runs a probe agent that connects out to the server |
 | `vink admin init --org <slug> --user <name> --password-stdin` | bootstraps an empty database: instance admin, first org, first project, rw API key |
-| `vink admin org create\|ls` · `org key create\|ls\|revoke` | orgs and org keys (read, export and apply for a whole org) |
-| `vink admin user ls\|create\|promote\|demote\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
+| `vink admin org create\|ls\|set\|rm` · `org key create\|ls\|revoke` | orgs, their names and quotas (`set <slug> --quota-monitors 50`), and org keys (read, export and apply for a whole org); `rm` takes an org without projects |
+| `vink admin user ls\|create\|promote\|demote\|disable\|enable\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
 | `vink admin key create\|ls\|revoke` | instance admin keys for `vink admin` through a context; `create` runs on the server host |
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
 | `vink admin backup --out <file>` | a consistent copy of the database with VACUUM INTO |
 | `vink migrate up\|down\|status\|new\|dump` | migrations; `dump` writes `db/schema.sql` |
-| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key; `ls` shows each key's kind and scope |
+| `vink ctx add\|use\|rm\|ls` | contexts: a server URL plus an API key, `--key` or `--key-stdin`; `ls` shows each key's kind and scope. `VINK_SERVER` with `VINK_KEY` replaces the current context, and `--context` wins over both |
 | `vink ls [--tag] [--state]` · `get <slug>` · `logs <slug> [-n] [--follow]` | monitors, one monitor with its last ten events, observations |
 | `vink projects` | each project the key reads, with its monitors by state and its open incidents |
 | `vink uptime [status page] [--days 7\|30\|90] [--tag] [--watch]` · `vink pages` | a status page in the terminal: a bar per monitor, its share of time up, open and past incidents; `--watch` keeps it on screen and refreshes it; `pages` lists the slugs |
@@ -331,7 +331,7 @@ project key reads its project, an org key every project of its org, and an insta
 every org. `--project` and `--org` narrow a wider read. The other commands act on one project
 and take a project key.
 
-`--json` is on every read command; `-d` turns on debug logging with colour.
+`--json` is on every read command, and `--quiet` leaves out everything else but errors; `-d` turns on debug logging with colour.
 
 ## API
 

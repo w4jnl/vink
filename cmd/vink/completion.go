@@ -108,20 +108,35 @@ func completeFromServer(g *globals, fn func(context.Context, *cli.Client) ([]str
 	}
 }
 
+// reachableMonitors lists what vink ls would: the monitors of the
+// project, or of every project an org key or an admin key reads.
+func reachableMonitors(ctx context.Context, c *cli.Client) (reach, []monitor, error) {
+	r, err := askReach(ctx, c)
+	if err != nil {
+		return r, nil, err
+	}
+	list, _, err := listAll[monitor](ctx, c, r.base()+"/monitors?limit=200")
+	return r, list, err
+}
+
 func monitorSlugs(ctx context.Context, c *cli.Client) ([]string, error) {
-	list, _, err := listAll[monitor](ctx, c, "/monitors?limit=200")
+	r, list, err := reachableMonitors(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, len(list))
 	for _, m := range list {
-		out = append(out, m.Slug+"\t"+m.Name+" · "+m.State)
+		about := m.Name + " · " + m.State
+		if r.wide() {
+			about = r.where(m.Org, m.Project) + " · " + about
+		}
+		out = append(out, m.Slug+"\t"+about)
 	}
 	return out, nil
 }
 
 func monitorTags(ctx context.Context, c *cli.Client) ([]string, error) {
-	list, _, err := listAll[monitor](ctx, c, "/monitors?limit=200")
+	_, list, err := reachableMonitors(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -139,21 +154,22 @@ func monitorTags(ctx context.Context, c *cli.Client) ([]string, error) {
 	return out, nil
 }
 
-type openIncident struct {
-	ID          string    `json:"id"`
-	Monitor     string    `json:"monitor"`
-	MonitorName string    `json:"monitor_name"`
-	OpenedAt    time.Time `json:"opened_at"`
-}
-
 func openIncidents(ctx context.Context, c *cli.Client) ([]string, error) {
-	list, _, err := listAll[openIncident](ctx, c, "/incidents?open=1&limit=200")
+	r, err := askReach(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(list))
-	for _, inc := range list {
-		out = append(out, inc.ID+"\t"+inc.Monitor+" · since "+inc.OpenedAt.UTC().Format("2 Jan 15:04"))
+	var st statusPayload
+	if err := c.Do(ctx, "GET", r.base()+"/status", nil, &st); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(st.OpenIncidents))
+	for _, inc := range st.OpenIncidents {
+		name := inc.Monitor
+		if r.wide() {
+			name = r.where(inc.Org, inc.Project) + "/" + name
+		}
+		out = append(out, inc.ID+"\t"+name+" · since "+inc.OpenedAt.UTC().Format("2 Jan 15:04"))
 	}
 	return out, nil
 }

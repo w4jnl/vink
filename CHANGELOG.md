@@ -37,6 +37,22 @@ updates this file first. Dates are the tag dates.
 - **API.** `PATCH /monitors/{slug}` replaces each field it names as a whole and answers 400 to an
   unknown one. `GET /incidents` has a cursor.
 - **Metrics (breaking).** `vink_pings_total` and `vink_checks_total` have an `org` label.
+- **`vink run` starts the job when vink is down**, also when it has to look up the ping key first.
+  Pings through a context work again after the ping key was rotated.
+- **New commands.** `vink admin org set` (name and quotas), `org rm`, `user disable` and
+  `user enable`. `vink ctx add --key-stdin` keeps the key out of the shell history. Shell
+  completion works with org and admin keys.
+- **CLI fixes.** `--context` wins over `VINK_SERVER` and `VINK_KEY`. A mistyped subcommand exits 1.
+  `vink ls --json` lists every monitor, not only the first 200. `vink check` waits for a slow
+  target, and its result is kept if you interrupt it; past 45 seconds the API answers 202 and the
+  check goes on. Tables line up in colour. Files with secrets that the CLI writes, its contexts
+  file included, are readable by their owner alone. `logs --follow` survives a short outage and
+  prints JSON with `--json`. `--quiet` silences the tables of every read command. An API rate limit
+  exits with code 2.
+- **Apply files.** A `${VAR}` made of digits, or with `: ` or ` #` in it, arrives unchanged, and
+  `$${VAR}` is a literal `${VAR}`. **Breaking:** a variable is one value, so it can no longer hold
+  a list or a block of YAML.
+- **`vink ctx ls --json` (breaking)** uses snake_case names like every other `--json`.
 
 ## 0.4.0 (2026-12-10)
 

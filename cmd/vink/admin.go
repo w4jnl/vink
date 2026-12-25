@@ -247,16 +247,24 @@ func (f *serverFlags) withService(cmd *cobra.Command, fn func(*service.Service, 
 	return nil
 }
 
+// readLine reads one line from stdin, for a secret, without its line end.
+func readLine(cmd *cobra.Command) (string, error) {
+	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
 // readPassword reads one line from stdin when --password-stdin is set.
 func readPassword(cmd *cobra.Command, fromStdin bool) (string, error) {
 	if !fromStdin {
 		return "", errors.New("pass --password-stdin and pipe the password on stdin")
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	pw, err := readLine(cmd)
+	if err != nil {
 		return "", err
 	}
-	pw := strings.TrimRight(line, "\r\n")
 	if pw == "" {
 		return "", errors.New("empty password on stdin")
 	}
@@ -366,8 +374,84 @@ func newAdminOrgCmd(f *adminFlags) *cobra.Command {
 		},
 	}
 	ls.Flags().BoolVar(&asJSON, "json", false, "print as JSON")
-	cmd.AddCommand(create, ls, newAdminOrgKeyCmd(f))
+	var newName, quotaMonitors, quotaAgents string
+	set := &cobra.Command{
+		Use:   "set <slug>",
+		Short: "Rename an org or set its quotas",
+		Long:  "Changes what the flags name and leaves the rest. A quota is a whole number, or unlimited; lowering one below what the org has keeps what is there and refuses more.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var in adminapi.OrgPatch
+			if cmd.Flags().Changed("name") {
+				in.Name = &newName
+			}
+			for _, q := range []struct {
+				flag, value string
+				to          *adminapi.OptInt64
+			}{{"quota-monitors", quotaMonitors, &in.QuotaMonitors}, {"quota-agents", quotaAgents, &in.QuotaAgents}} {
+				if !cmd.Flags().Changed(q.flag) {
+					continue
+				}
+				v, err := parseQuota(q.value)
+				if err != nil {
+					return cli.UserError("--%s: %v", q.flag, err)
+				}
+				*q.to = v
+			}
+			if in == (adminapi.OrgPatch{}) {
+				return cli.UserError("nothing to change: pass --name, --quota-monitors or --quota-agents")
+			}
+			return f.run(cmd, func(r adminRun) error {
+				org, err := r.b.UpdateOrg(cmd.Context(), args[0], in)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "org %s (%s): %s monitors, %s agents\n", org.Slug, org.Name, quota(org.QuotaMonitors), quota(org.QuotaAgents))
+				return nil
+			})
+		},
+	}
+	set.Flags().StringVar(&newName, "name", "", "display name")
+	set.Flags().StringVar(&quotaMonitors, "quota-monitors", "", "how many monitors the org may have, or unlimited")
+	set.Flags().StringVar(&quotaAgents, "quota-agents", "", "how many agents the org may have, or unlimited")
+	rm := &cobra.Command{
+		Use:   "rm <slug>",
+		Short: "Delete an org that has no projects left",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return f.run(cmd, func(r adminRun) error {
+				if err := r.b.DeleteOrg(cmd.Context(), args[0]); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "removed org %s\n", args[0])
+				return nil
+			})
+		},
+	}
+	cmd.AddCommand(create, ls, set, rm, newAdminOrgKeyCmd(f))
 	return cmd
+}
+
+const unlimited = "unlimited"
+
+// parseQuota reads a quota flag: a whole number, or unlimited.
+func parseQuota(s string) (adminapi.OptInt64, error) {
+	if s == unlimited {
+		return adminapi.Null(), nil
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return adminapi.OptInt64{}, fmt.Errorf("%q is not a whole number or %s", s, unlimited)
+	}
+	return adminapi.Int64(n), nil
+}
+
+// quota prints what parseQuota reads.
+func quota(n *int64) string {
+	if n == nil {
+		return unlimited
+	}
+	return strconv.FormatInt(*n, 10)
 }
 
 // newAdminOrgKeyCmd manages org keys: API keys that read, export and apply
@@ -479,14 +563,14 @@ func newAdminUserCmd(f *adminFlags) *cobra.Command {
 	}
 	ls.Flags().BoolVar(&asJSON, "json", false, "print as JSON")
 
-	setAdmin := func(use, short, done string, admin bool) *cobra.Command {
+	patch := func(use, short, done string, in adminapi.UserPatch) *cobra.Command {
 		return &cobra.Command{
 			Use:   use + " <user>",
 			Short: short,
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return f.run(cmd, func(r adminRun) error {
-					if _, err := r.b.UpdateUser(cmd.Context(), args[0], adminapi.UserPatch{InstanceAdmin: &admin}); err != nil {
+					if _, err := r.b.UpdateUser(cmd.Context(), args[0], in); err != nil {
 						return err
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", args[0], done)
@@ -495,8 +579,11 @@ func newAdminUserCmd(f *adminFlags) *cobra.Command {
 			},
 		}
 	}
-	promote := setAdmin("promote", "Make a user an instance admin", "is now an instance admin", true)
-	demote := setAdmin("demote", "Take instance admin from a user; the admin keys they made are revoked", "is no longer an instance admin", false)
+	yes, no := true, false
+	promote := patch("promote", "Make a user an instance admin", "is now an instance admin", adminapi.UserPatch{InstanceAdmin: &yes})
+	demote := patch("demote", "Take instance admin from a user; the admin keys they made are revoked", "is no longer an instance admin", adminapi.UserPatch{InstanceAdmin: &no})
+	disable := patch("disable", "Keep a user from signing in; their sessions end and the admin keys they made are revoked", "is disabled", adminapi.UserPatch{Disabled: &yes})
+	enable := patch("enable", "Let a disabled user sign in again", "is enabled", adminapi.UserPatch{Disabled: &no})
 
 	var email, name, orgSlug, role, source string
 	var passwordStdin bool
@@ -620,7 +707,7 @@ that provider's settings say (strip_realm, lowercase).`,
 		},
 	}
 
-	cmd.AddCommand(ls, promote, demote, create, grant, revoke, totpReset, resetLink)
+	cmd.AddCommand(ls, promote, demote, disable, enable, create, grant, revoke, totpReset, resetLink)
 	return cmd
 }
 

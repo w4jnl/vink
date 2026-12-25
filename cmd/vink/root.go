@@ -2,9 +2,12 @@ package main
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
+	"github.com/w4jnl/vink/internal/cli"
 	"github.com/w4jnl/vink/internal/logging"
 	"github.com/w4jnl/vink/internal/version"
 )
@@ -50,4 +53,27 @@ func newRootCmd() *cobra.Command {
 		newActionCmd(g, "pause", "Pause a monitor", "pause"), newActionCmd(g, "resume", "Resume a paused monitor", "resume"), newActionCmd(g, "check", "Run a pull monitor's check now", "check"))
 	addCompletions(root, g)
 	return root
+}
+
+// refuseUnknown makes a group command (ctx, admin org) a user error when
+// the word after it is not one of its subcommands. cobra prints the help
+// and exits 0, so a script with a typo carries on. The root does this
+// itself; the bare group command still prints its help.
+func refuseUnknown(c *cobra.Command) {
+	if !c.HasParent() || !c.HasSubCommands() || c.Runnable() {
+		return
+	}
+	c.SuggestionsMinimumDistance = 2
+	c.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return pflag.ErrHelp
+		}
+		hint := ""
+		if s := cmd.SuggestionsFor(args[0]); len(s) > 0 {
+			hint = "; did you mean " + strings.Join(s, " or ") + "?"
+		}
+		return cli.UserError("unknown command %q for %q%s (%s --help lists them)", args[0], cmd.CommandPath(), hint, cmd.CommandPath())
+	}
+	// only a runnable command has its arguments checked
+	c.RunE = func(*cobra.Command, []string) error { return nil }
 }

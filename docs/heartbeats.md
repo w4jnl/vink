@@ -185,8 +185,9 @@ curl line would not. The address is found in this order:
 2. `VINK_SERVER` or the context's server, with `/ping/` added.
 
 `--ping-key` and `--ping-url` set the same per command. Without a ping key, the context's API key
-looks the ping key up once and the context keeps it. That takes a read-write key, since a
-read-only key cannot see the ping key.
+looks the ping key up once and the context keeps it, until the server no longer knows it: after a
+rotation it is looked up again. That takes a read-write key, since a read-only key cannot see the
+ping key.
 
 ### Wrapping a command: `vink run`
 
@@ -199,10 +200,12 @@ with the last 16 kB of the output as the body (`--tail` changes how much). It ex
 command's own code. Ctrl-C and `SIGTERM` are passed on to the command, which stops in its own way,
 and the finish ping still reports how it ended.
 
-When vink cannot be reached, `vink run` prints a warning and the command runs all the same. The
-start ping gets one try of at most five seconds, so an outage holds the command up no longer than
-that, and the finish ping is tried three times. That makes it a drop-in for the command in a
-crontab line or a unit file:
+When vink cannot be reached or answers with an error of its own, `vink run` prints a warning and
+the command runs all the same. The start ping gets one try of at most five seconds, looking the
+ping key up included, so an outage holds the command up no longer than that, and the finish ping
+is tried three times. That makes it a drop-in for the command in a crontab line or a unit file.
+Try the line once by hand, though: a mistake, such as an unknown context, a refused API key or
+flags that do not go together, ends `vink run` with exit code 1 before the command starts.
 
 ```cron
 0 3 * * * set -a && . /etc/vink/ping.env && vink run nightly-backup -- /usr/local/bin/backup.sh
