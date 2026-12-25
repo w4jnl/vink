@@ -29,6 +29,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	// cobra would add completion inside Execute, writing to the output set
+	// by then; it is a group command like the others
+	root.InitDefaultCompletionCmd()
+	walk(root, refuseUnknown)
 	if err := root.ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(stderr, "vink:", err)
 		var ec exitCoder

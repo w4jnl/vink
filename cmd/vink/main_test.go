@@ -44,6 +44,42 @@ func TestBadColorFlag(t *testing.T) {
 	}
 }
 
+// TestUnknownSubcommand: a typo after a group command is a user error,
+// also where a required flag is missing; the bare group prints its help.
+func TestUnknownSubcommand(t *testing.T) {
+	t.Setenv("VINK_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	for _, tc := range []struct {
+		args string
+		want string
+	}{
+		{"admin craete", `unknown command "craete" for "vink admin"`},
+		{"admin org craete acme", `unknown command "craete" for "vink admin org"; did you mean create?`},
+		{"admin org key craete", `unknown command "craete" for "vink admin org key"`},
+		{"ctx lst", `unknown command "lst" for "vink ctx"; did you mean ls`},
+		{"import nagios", `unknown command "nagios" for "vink import"`},
+		{"migrate upp", `unknown command "upp" for "vink migrate"`},
+		{"completion tcsh", `unknown command "tcsh" for "vink completion"`},
+		{"lss", `unknown command "lss" for "vink"`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			code := run(context.Background(), strings.Fields(tc.args), strings.NewReader(""), &out, &errb)
+			if code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), tc.want) {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errb.String())
+			}
+		})
+	}
+	for _, group := range []string{"admin", "admin org", "admin org key", "ctx", "import", "migrate", "completion"} {
+		t.Run(group+" alone", func(t *testing.T) {
+			var out, errb bytes.Buffer
+			code := run(context.Background(), strings.Fields(group), strings.NewReader(""), &out, &errb)
+			if code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "Available Commands:") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errb.String())
+			}
+		})
+	}
+}
+
 func TestConfigFileFromEnv(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "vink.toml")
