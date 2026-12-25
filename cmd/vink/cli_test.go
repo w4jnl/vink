@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -172,6 +173,33 @@ func TestCLIMonitorsFlow(t *testing.T) {
 	out, _, code = e.run("", "version", "--check-server")
 	if code != 0 || !strings.Contains(out, "server dev (matches)") {
 		t.Fatalf("version --check-server: %d %s", code, out)
+	}
+}
+
+// TestCLIListJSONMergesPages: the API gives 200 monitors a page at most;
+// --json holds every one, as the table does.
+func TestCLIListJSONMergesPages(t *testing.T) {
+	e := newCLIEnv(t)
+	const n = 205
+	for i := range n {
+		e.monitor(fmt.Sprintf("m-%03d", i))
+	}
+	if out, errs, code := e.run("", "ls"); code != 0 || strings.Count(out, "\n") != n+1 {
+		t.Fatalf("ls: %d, %d lines %s", code, strings.Count(out, "\n"), errs)
+	}
+	out, errs, code := e.run("", "ls", "--json")
+	var page struct {
+		Items      []map[string]any `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
+	}
+	if err := json.Unmarshal([]byte(out), &page); err != nil || code != 0 {
+		t.Fatalf("ls --json: %d %v %s", code, err, errs)
+	}
+	if len(page.Items) != n || page.NextCursor != nil || !strings.Contains(out, `"next_cursor":null`) {
+		t.Fatalf("%d items, next_cursor %v", len(page.Items), page.NextCursor)
+	}
+	if page.Items[0]["slug"] != "m-000" || page.Items[n-1]["slug"] != "m-204" || page.Items[n-1]["ping_url"] == nil {
+		t.Errorf("first %v, last %v", page.Items[0]["slug"], page.Items[n-1])
 	}
 }
 

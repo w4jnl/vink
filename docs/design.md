@@ -358,7 +358,7 @@ One binary, three personalities: `vink serve` runs the server, `vink agent` runs
 
 **Global flags** (every subcommand): `-d, --debug` sets the log level to debug and switches to the colourised text handler; `--color auto|always|never` (auto = colour when the stream is a TTY and `NO_COLOR` is unset); `--config <path>` for `serve` and `agent`. In debug mode the CLI prints each HTTP request line and response status to stderr, and `serve` logs every SQL statement slower than 50 ms, every scheduler wake-up with its reason, and every notifier attempt with the response code.
 
-**Output rules**: human tables by default (aligned, colour only when stdout is a TTY, state words never rely on colour alone); `--json` on every read command emits the API payload unchanged (`vink admin` prints the API's shapes on the host too); `--quiet` for scripts; exit codes 0 ok, 1 user error, 2 server/network error, 3 for `vink status` when any monitor is `down` (so it doubles as a check). Errors print the RFC 7807 `title` and the first `errors[]` entry, one line.
+**Output rules**: human tables by default (aligned, colour only when stdout is a TTY, state words never rely on colour alone); `--json` on every read command emits the API payload unchanged, a list of several pages as one page with every item (`vink admin` prints the API's shapes on the host too); `--quiet` for scripts; exit codes 0 ok, 1 user error, 2 server/network error, 3 for `vink status` when any monitor is `down` (so it doubles as a check). Errors print the RFC 7807 `title` and the first `errors[]` entry, one line.
 
 **Client code** lives in `internal/cli` with a generated-free hand-written client (`Client.Do(ctx, method, path, in, out)`); no code generation from OpenAPI in v1.
 
