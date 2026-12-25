@@ -1216,7 +1216,7 @@ func MonitorRow(p MonitorRowProps) HTML {
 	}
 	var b strings.Builder
 	if p.Pick {
-		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `"><span class="vk-row">`)
+		b.WriteString(`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="` + esc(p.Slug) + `" aria-label="Select ` + esc(p.Name) + `, ` + s + `"><span class="vk-row">`)
 	} else {
 		b.WriteString(`<a class="vk-row" href="` + esc(href) + `"`)
 		if p.Current {
@@ -1226,7 +1226,7 @@ func MonitorRow(p MonitorRowProps) HTML {
 		b.WriteString(">")
 	}
 	b.WriteString(string(Glyph(s, "vk-row__glyph")))
-	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span></span>`)
+	b.WriteString(`<span class="vk-row__name"><span>` + esc(p.Name) + `</span><span class="vk-row__slug">` + esc(p.Slug) + `</span><span class="vk-sr">` + s + `</span></span>`)
 	b.WriteString(string(KindIcon(p.Kind)))
 	lastCls := ""
 	if s == "down" || s == "late" {
@@ -1236,7 +1236,11 @@ func MonitorRow(p MonitorRowProps) HTML {
 	if p.Points != nil {
 		b.WriteString(string(Sparkline(p.Points, s)))
 	} else {
-		b.WriteString(`<span class="vk-row__data">` + esc(p.Next) + `</span>`)
+		title := ""
+		if p.Next != "" {
+			title = Attr("title", p.Next)
+		}
+		b.WriteString(`<span class="vk-row__data"` + title + `>` + esc(p.Next) + `</span>`)
 	}
 	b.WriteString(`<span class="vk-row__tags"`)
 	if len(p.Tags) > 0 {

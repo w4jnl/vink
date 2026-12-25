@@ -2665,7 +2665,7 @@ func TestSelectModeAndBulkActions(t *testing.T) {
 	e.get(projPath, false).has(t, `<a class="vk-btn" href="/o/homelab/p/prod?select=1">Select</a>`, `hx-trigger="every 15s`)
 	sel := e.get(projPath+"?select=1&tag=prod", false)
 	sel.has(t, `<form class="vk-swap" method="post" action="/o/homelab/p/prod/bulk?select=1&amp;tag=prod">`, `<div class="vk-bulk">`, `<a class="vk-btn" href="/o/homelab/p/prod?tag=prod">Done</a>`,
-		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
+		`<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="job-a" aria-label="Select Job-a, new"><span class="vk-row">`, `<input type="hidden" name="select" value="1">`)
 	if strings.Contains(sel.body, `hx-trigger="every 15s`) || strings.Contains(sel.body, `value="job-b"`) || strings.Contains(sel.body, "Create monitor") {
 		t.Error("select mode polls, ignores the filter or offers Create")
 	}

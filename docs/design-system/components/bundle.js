@@ -183,12 +183,12 @@
 
   function MonitorRow(p) {
     p = p || {}; var s = st(p.state);
-    var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data">' + esc(p.next || '') + '</span>';
+    var trend = p.points ? Sparkline({ points: p.points, state: s }) : '<span class="vk-row__data"' + (p.next ? ' title="' + esc(p.next) + '"' : '') + '>' + esc(p.next || '') + '</span>';
     var lastCls = (s === 'down' || s === 'late') ? ' vk-row__data--' + s : '';
-    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + '"><span class="vk-row">'
+    var open = p.pick ? '<label class="vk-pick"><input class="vk-pick__box" type="checkbox" name="slug" value="' + esc(p.slug) + '" aria-label="Select ' + esc(p.name) + ', ' + s + '"><span class="vk-row">'
       : '<a class="vk-row" href="' + esc(p.href || '#') + '"' + (p.current ? ' aria-current="true"' : '') + '>';
     return open +
-      glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span></span>' +
+      glyph(s, 'vk-row__glyph') + '<span class="vk-row__name"><span>' + esc(p.name) + '</span><span class="vk-row__slug">' + esc(p.slug) + '</span><span class="vk-sr">' + s + '</span></span>' +
       KindIcon({ kind: p.kind }) + '<span class="vk-row__data' + lastCls + '" title="' + esc(p.lastAbs || '') + '">' + esc(p.last) + '</span>' +
       trend + '<span class="vk-row__tags"' + ((p.tags || []).length ? ' title="' + esc(p.tags.join(' ')) + '"' : '') + '>' +
       (p.tags || []).map(function (t) { return Tag({ label: t }); }).join('') + '</span>' + (p.pick ? '</span></label>' : '</a>');
