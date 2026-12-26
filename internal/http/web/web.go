@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,9 @@ func (h *Web) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /o/{org}/admin/members/invites/{id}/remove", h.orgAdmin(h.removeInvite))
 	mux.Handle("POST /o/{org}/admin/members/transfer", h.orgAdmin(h.transferOwnership))
 	mux.Handle("POST /o/{org}/admin/members/delete-org", h.orgAdmin(h.deleteOrg))
+	mux.Handle("POST /o/{org}/admin/members/access", h.orgAdmin(h.addProjectMember))
+	mux.Handle("POST /o/{org}/admin/members/{user}/projects/{id}/role", h.orgAdmin(h.setProjectRole))
+	mux.Handle("POST /o/{org}/admin/members/{user}/projects/{id}/remove", h.orgAdmin(h.removeProjectRole))
 	mux.Handle("POST /o/{org}/admin/members/{user}/role", h.orgAdmin(h.setMemberRole))
 	mux.Handle("POST /o/{org}/admin/members/{user}/remove", h.orgAdmin(h.removeMember))
 	mux.Handle("GET /invite/{token}", h.public(h.invitePage))
@@ -610,7 +614,7 @@ func (h *Web) proxyDenied(c *reqCtx) error {
 	})
 }
 
-// noAccess is shown to a signed-in person with no org membership.
+// noAccess is shown to a signed-in person with no role in any org or project.
 func (h *Web) noAccess(c *reqCtx) error {
 	p := c.principal
 	page := authPage{Heading: "Signed in, but not in an org yet"}
@@ -732,7 +736,8 @@ type orgRef struct {
 }
 
 // orgsFor lists the viewer's orgs by slug: every org for instance admins
-// (as owner), otherwise the memberships.
+// (as owner), otherwise the memberships and, without a role, the orgs of
+// single projects they have access to.
 func (h *Web) orgsFor(c *reqCtx) []orgRef {
 	p := c.principal
 	var out []orgRef
@@ -747,6 +752,11 @@ func (h *Web) orgsFor(c *reqCtx) []orgRef {
 	} else {
 		for _, m := range p.Memberships {
 			out = append(out, orgRef{Slug: m.OrgSlug, Name: m.OrgName, Role: m.Role})
+		}
+		for _, m := range p.Projects {
+			if !slices.ContainsFunc(out, func(o orgRef) bool { return o.Slug == m.OrgSlug }) {
+				out = append(out, orgRef{Slug: m.OrgSlug, Name: m.OrgName})
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })

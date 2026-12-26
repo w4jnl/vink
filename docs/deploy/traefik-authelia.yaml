@@ -18,7 +18,8 @@
 #   - domain: vink.example.com
 #     policy: two_factor
 #     subject: ["group:vink:homelab:admin", "group:vink:homelab:member"]
-# Groups named vink:<org>:<role> grant that role; vink:admin grants
+# Groups named vink:<org>:<role> grant that role in the org, and
+# vink:<org>/<project>:<role> in one project only; vink:admin grants
 # instance admin. Set VINK_PROXY_SECRET in Traefik's environment too.
 # To see why vink ignores the headers, run vink serve -d: it logs "proxy
 # identity refused" with the reason (peer not trusted, wrong secret, no

@@ -97,18 +97,21 @@ const InviteTTL = 7 * 24 * time.Hour
 
 // Invite is a one-time link into an org as a new local account.
 type Invite struct {
-	ID        string
-	OrgID     string
-	OrgSlug   string
-	OrgName   string
-	Role      Role
-	Note      string
-	CreatedBy string // the inviter's name for display
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	UsedAt    *time.Time
-	UsedBy    string // the subject that joined
-	RevokedAt *time.Time
+	ID      string
+	OrgID   string
+	OrgSlug string
+	OrgName string
+	// ProjectID and ProjectSlug are set for an invite into one project.
+	ProjectID   string
+	ProjectSlug string
+	Role        Role
+	Note        string
+	CreatedBy   string // the inviter's name for display
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	UsedAt      *time.Time
+	UsedBy      string // the subject that joined
+	RevokedAt   *time.Time
 }
 
 // State says whether the link still works at now.
@@ -122,6 +125,28 @@ func (i *Invite) State(now time.Time) string {
 		return InviteExpired
 	}
 	return InviteOpen
+}
+
+// ProjectMembership gives a user a role in one project, beside what the
+// org gives.
+type ProjectMembership struct {
+	UserID      string
+	OrgID       string
+	OrgSlug     string
+	OrgName     string
+	ProjectID   string
+	ProjectSlug string
+	ProjectName string
+	Role        Role
+	Source      string
+}
+
+// ProjectMember is a person with a role in one project of an org.
+type ProjectMember struct {
+	Member
+	ProjectID   string
+	ProjectSlug string
+	ProjectName string
 }
 
 // Membership ties a user to an org with a role.

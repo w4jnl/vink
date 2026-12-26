@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -246,5 +248,21 @@ func TestOIDCRoleSources(t *testing.T) {
 				t.Fatalf("instance admin %v (want %v), memberships %+v", principal.InstanceAdmin, tc.wantAdmin, principal.Memberships)
 			}
 		})
+	}
+}
+
+// TestGroupRulesForOneProject: the pattern's project group and a group_map
+// target of org/project give a role in one project, never owner.
+func TestGroupRulesForOneProject(t *testing.T) {
+	rules := groupRules{re: regexp.MustCompile(config.DefaultGroupPattern), groupMap: map[string]string{"cn=web": "corp/web:member", "cn=boss": "corp/web:owner"}}
+	roles, _ := mapGroupRules(rules, []string{"vink:corp:viewer", "vink:corp/shop:viewer", "vink:corp/shop:admin", "vink:corp/lab:owner", "vink:corp/:admin", "cn=web", "cn=boss"})
+	want := map[string]domain.Role{"corp": domain.RoleViewer, "corp/shop": domain.RoleAdmin, "corp/web": domain.RoleMember}
+	if !maps.Equal(roles, want) {
+		t.Fatalf("got %v, want %v", roles, want)
+	}
+	// a pattern without a project group keeps working
+	rules.re = regexp.MustCompile(`^x-(?P<org>[a-z]+)-(?P<role>viewer)$`)
+	if roles, _ := mapGroupRules(rules, []string{"x-corp-viewer"}); roles["corp"] != domain.RoleViewer || len(roles) != 1 {
+		t.Fatalf("own pattern: %v", roles)
 	}
 }

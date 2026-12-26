@@ -266,22 +266,25 @@ func (q *Queries) ListProjects(ctx context.Context, orgID string) ([]Project, er
 }
 
 const listProjectsForUser = `-- name: ListProjectsForUser :many
-SELECT p.id, p.org_id, p.slug, p.name, p.timezone, p.ping_key, p.ping_key_prev, p.ping_key_prev_until, p.created_at, o.slug AS org_slug, o.name AS org_name, m.role
+SELECT p.id, p.org_id, p.slug, p.name, p.timezone, p.ping_key, p.ping_key_prev, p.ping_key_prev_until, p.created_at, o.slug AS org_slug, o.name AS org_name,
+  CAST(COALESCE(m.role, '') AS TEXT) AS org_role, CAST(COALESCE(pm.role, '') AS TEXT) AS project_role
 FROM projects p
 JOIN orgs o ON o.id = p.org_id
-JOIN memberships m ON m.org_id = p.org_id
-WHERE m.user_id = ?
+LEFT JOIN memberships m ON m.org_id = p.org_id AND m.user_id = ?1
+LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = ?1
+WHERE m.user_id IS NOT NULL OR pm.user_id IS NOT NULL
 ORDER BY o.slug, p.slug
 `
 
 type ListProjectsForUserRow struct {
-	Project Project
-	OrgSlug string
-	OrgName string
-	Role    string
+	Project     Project
+	OrgSlug     string
+	OrgName     string
+	OrgRole     string
+	ProjectRole string
 }
 
-// tenancy: root (the user's memberships are the scope)
+// tenancy: root (the user's memberships are the scope: the org's role, the project's, or both)
 func (q *Queries) ListProjectsForUser(ctx context.Context, userID string) ([]ListProjectsForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, listProjectsForUser, userID)
 	if err != nil {
@@ -303,7 +306,8 @@ func (q *Queries) ListProjectsForUser(ctx context.Context, userID string) ([]Lis
 			&i.Project.CreatedAt,
 			&i.OrgSlug,
 			&i.OrgName,
-			&i.Role,
+			&i.OrgRole,
+			&i.ProjectRole,
 		); err != nil {
 			return nil, err
 		}

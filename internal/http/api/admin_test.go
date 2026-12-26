@@ -326,6 +326,7 @@ func TestAdminRoutesWalk(t *testing.T) {
 				t.Fatalf("%s", r.body)
 			}
 		}},
+		{"grant in an unknown project", "PUT", fixed("/admin/users/jdoe/orgs/homelab/projects/nope"), map[string]any{"role": "viewer"}, 404, "", nil},
 		{"get user", "GET", fixed("/admin/users/jdoe"), nil, 200, "", nil},
 		{"list users", "GET", fixed("/admin/users"), nil, 200, "", func(t *testing.T, r resp) {
 			var p page[adminapi.User]

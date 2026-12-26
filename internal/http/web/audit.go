@@ -492,15 +492,15 @@ func auditText(e service.AuditEntry, now time.Time) ui.HTML {
 	case "member.role":
 		from, to := detailString(e.Detail, "from"), detailString(e.Detail, "to")
 		if from == "" {
-			return ui.HTML("added " + who + " as " + esc(to))
+			return ui.HTML("added " + who + " as " + esc(to) + inProject(e))
 		}
-		return ui.HTML("changed the role of " + who + ": " + esc(from) + " → " + esc(to))
+		return ui.HTML("changed the role of " + who + inProject(e) + ": " + esc(from) + " → " + esc(to))
 	case "member.remove":
-		return ui.HTML("removed " + who)
+		return ui.HTML("removed " + who + fromProject(e))
 	case "invite.create":
-		return ui.HTML("invited " + who + " as " + esc(detailString(e.Detail, "role")))
+		return ui.HTML("invited " + who + " as " + esc(detailString(e.Detail, "role")) + inProject(e))
 	case "invite.accept":
-		return ui.HTML("joined as " + esc(detailString(e.Detail, "subject")) + " (" + esc(detailString(e.Detail, "role")) + ") through the invite for " + who)
+		return ui.HTML("joined as " + esc(detailString(e.Detail, "subject")) + " (" + esc(detailString(e.Detail, "role")) + inProject(e) + ") through the invite for " + who)
 	case "invite.revoke":
 		return ui.HTML("revoked the invite for " + who)
 	case "incident.ack":

@@ -4,6 +4,19 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## Unreleased
+
+- **Access to one project.** Besides a role in the whole org, a person can have a role in a single
+  project: viewer, member or admin. They see that project and nothing else of the org. Where they
+  have both, the higher role counts. Org admins give it on the Members tab under Project access,
+  with an invite into one project, or with `vink admin user grant <user> --org <org> --project
+  <project> --role <role>`. Roles in orgs work as before.
+- **Groups for one project.** A proxy or OIDC group named `vink:<org>/<project>:<role>` gives a role
+  in that project. The old default `group_pattern` in a config counts as the new default; a pattern
+  of your own needs an optional `project` group for this.
+- **API:** `PUT` and `DELETE /api/v1/admin/users/{user}/orgs/{org}/projects/{project}`; users and
+  `/me` list `project_roles`.
+
 ## 0.6.0 (2026-12-26)
 
 - **Failed alerts are visible.** A channel that does not deliver says so on the Channels tab, with

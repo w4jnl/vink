@@ -441,6 +441,7 @@ components:
     id: {name: id, in: path, required: true, schema: {type: string}}
     org: {name: org, in: path, required: true, schema: {type: string}, description: org slug}
     name: {name: name, in: path, required: true, schema: {type: string}, description: agent name}
+    project: {name: project, in: path, required: true, schema: {type: string}, description: project slug}
     user: {name: user, in: path, required: true, schema: {type: string}, description: sign-in name (subject)}
     projectFilter: {name: project, in: query, schema: {type: string}, description: Only this project, by slug.}
     orgFilter: {name: org, in: query, schema: {type: string}, description: Only this org, by slug.}
@@ -767,6 +768,16 @@ paths:
       responses: {"200": {description: The user.}, "422": {description: Refused, with the reason (the provider's groups decide this role, the last owner).}}
     delete:
       summary: Remove the account from the org; the last owner stays
+      responses: {"204": {description: Removed.}}
+  /admin/users/{user}/orgs/{org}/projects/{project}:
+    parameters: [{$ref: "#/components/parameters/user"}, {$ref: "#/components/parameters/org"}, {$ref: "#/components/parameters/project"}]
+    put:
+      summary: Give the account a role in one project of the org, or change it
+      description: The higher of this role and the org's counts in the project; a role the org gives already is refused. The user's project_roles list these.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [role], properties: {role: {type: string, enum: [admin, member, viewer]}}}}}}
+      responses: {"200": {description: The user.}, "422": {description: "Refused, with the reason (the provider's groups decide this role, or the org gives it already)."}}
+    delete:
+      summary: End the account's role in one project; one in the org stays
       responses: {"204": {description: Removed.}}
   /admin/keys:
     get:

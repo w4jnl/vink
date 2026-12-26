@@ -334,3 +334,29 @@ func TestPingsOnMain(t *testing.T) {
 		}
 	}
 }
+
+// TestOldGroupPatternIsTheDefault: the default pattern of older versions,
+// copied from the example file, also takes groups for one project; a
+// pattern of one's own stays as it is.
+func TestOldGroupPatternIsTheDefault(t *testing.T) {
+	for pattern, want := range map[string]string{
+		`^vink:(?P<org>[a-z0-9-]+):(?P<role>owner|admin|member|viewer)$`: DefaultGroupPattern,
+		`^x-(?P<org>[a-z]+)-(?P<role>admin)$`:                            `^x-(?P<org>[a-z]+)-(?P<role>admin)$`,
+	} {
+		path := filepath.Join(t.TempDir(), "vink.toml")
+		if err := os.WriteFile(path, []byte("[auth.proxy]\ngroup_pattern = '"+pattern+"'\n[auth.proxy.group_map]\nops = \"corp/web:owner\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadWith(path, func(string) (string, bool) { return "", false })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Auth.Proxy.GroupPattern != want {
+			t.Errorf("%s became %s", pattern, cfg.Auth.Proxy.GroupPattern)
+		}
+		cfg.Auth.Proxy.Enabled = true
+		if w := strings.Join(cfg.Warnings(), "\n"); !strings.Contains(w, `"ops" gives nothing`) {
+			t.Errorf("no warning about an owner of one project: %q", w)
+		}
+	}
+}
