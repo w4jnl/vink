@@ -144,6 +144,7 @@ type Invite struct {
 	UsedAt    *int64
 	UsedBy    *string
 	RevokedAt *int64
+	ProjectID *string
 }
 
 type LoginChallenge struct {
@@ -261,6 +262,14 @@ type Project struct {
 	PingKeyPrev      *string
 	PingKeyPrevUntil *int64
 	CreatedAt        int64
+}
+
+type ProjectMembership struct {
+	UserID    string
+	ProjectID string
+	Role      string
+	Source    string
+	CreatedAt int64
 }
 
 type RecoveryCode struct {

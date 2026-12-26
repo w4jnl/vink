@@ -1,6 +1,7 @@
 package domain
 
-// Role is a user's role in an org. Roles apply to every project in the org.
+// Role is a user's role in an org, where it applies to every project, or
+// in one project (never owner). In a project the higher of the two counts.
 type Role string
 
 const (
@@ -18,6 +19,10 @@ func (r Role) Valid() bool {
 	}
 	return false
 }
+
+// ValidInProject reports whether r can be given in one project: owner is
+// a role in an org.
+func (r Role) ValidInProject() bool { return r.Valid() && r != RoleOwner }
 
 // Level orders roles so "at least member" is a comparison.
 func (r Role) Level() int {
@@ -59,7 +64,10 @@ type Scope struct {
 	// Role is the effective role: the membership role for users, viewer
 	// for ro keys and admin for rw keys. Instance admins are owners
 	// everywhere.
-	Role          Role
+	Role Role
+	// ProjectRole says Role was given in this project and is more than the
+	// org gives, if anything: it never counts for the org.
+	ProjectRole   bool
 	InstanceAdmin bool
 	// Actor names the caller for logs and audit: user:<subject> or key:<prefix>.
 	Actor string
@@ -98,7 +106,7 @@ func (s Scope) CanSeePingKey() bool { return s.Role.AtLeast(RoleMember) }
 func (s Scope) CanAdminProject() bool { return s.Role.AtLeast(RoleAdmin) }
 
 // CanAdminOrg: create projects, manage members and agents.
-func (s Scope) CanAdminOrg() bool { return s.Role.AtLeast(RoleAdmin) }
+func (s Scope) CanAdminOrg() bool { return !s.ProjectRole && s.Role.AtLeast(RoleAdmin) }
 
 // CanOwnOrg: transfer ownership, delete the org.
-func (s Scope) CanOwnOrg() bool { return s.Role.AtLeast(RoleOwner) }
+func (s Scope) CanOwnOrg() bool { return !s.ProjectRole && s.Role.AtLeast(RoleOwner) }

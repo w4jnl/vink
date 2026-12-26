@@ -48,10 +48,13 @@
 
 {{define "project-actions"}}{{if .EditSlug}}{{button (dict "Label" "Save changes" "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "project-form"))}}{{else}}{{button (dict "Label" "Create project" "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "project-form"))}}{{end}}{{button (dict "Label" "Cancel" "Href" .CancelPath)}}{{end}}
 
-{{define "admin-members"}}<div class="vk-tabhead"><p class="vk-lede">{{.Lede}}</p>{{if not (or .Panel .AddPanel)}}{{if .AddByName}}{{button (dict "Label" "Add member" "Href" (print .TabPath "?add=1"))}}{{else}}{{button (dict "Label" "Invite" "Href" (print .TabPath "?invite=1"))}}{{end}}{{end}}</div>
+{{define "admin-members"}}<div class="vk-tabhead"><p class="vk-lede">{{.Lede}}</p>{{if not (or .Panel .AddPanel .AccessPanel)}}{{if .AddByName}}{{button (dict "Label" "Add member" "Href" (print .TabPath "?add=1"))}}{{else}}{{button (dict "Label" "Invite" "Href" (print .TabPath "?invite=1"))}}{{end}}{{end}}</div>
 {{if .Flash}}{{notice .FlashTone "" .Flash ""}}{{end}}
-{{if .Panel}}{{template "invite-panel" .Panel}}{{end}}{{if .AddPanel}}{{template "add-member-panel" .AddPanel}}{{end}}
+{{if .Panel}}{{template "invite-panel" .Panel}}{{end}}{{if .AddPanel}}{{template "add-member-panel" .AddPanel}}{{end}}{{if .AccessPanel}}{{template "access-panel" .AccessPanel}}{{end}}
 <div class="vk-srows">{{range .Members}}{{template "member-row" .}}{{end}}</div>
+{{if .HasProjects}}<h2 class="vk-listhead">Project access{{if .AccessCount}} <span>{{.AccessCount}}</span>{{end}}</h2>
+<div class="vk-tabhead"><p class="vk-lede">A role in one project only. Where someone has a role in the org too, the higher one counts.</p>{{if not (or .Panel .AddPanel .AccessPanel)}}{{button (dict "Label" "Give access" "Href" (print .TabPath "?access=1"))}}{{end}}</div>
+{{if .Access}}<div class="vk-srows">{{range .Access}}{{template "member-row" .}}{{end}}</div>{{end}}{{end}}
 {{range .GroupNotes}}{{notice .Tone .Title .Text ""}}{{end}}
 {{if .Invites}}<h2 class="vk-listhead">Invites <span>{{.InviteCounts}}</span></h2>
 <div class="vk-srows">{{range .Invites}}{{settingsrow (dict "Lead" .Lead "HasLead" true "Title" .Title "Sub" .Sub "Muted" .Muted "Cells" .Cells "Actions" .Actions)}}{{if .Note}}<div class="vk-srow__note">{{.Note}}</div>{{end}}{{end}}</div>{{end}}
@@ -61,7 +64,7 @@
 
 {{define "invite-panel"}}<form id="invite-form" class="vk-sr" method="post" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>{{panel "Invite a local account" "" (partial "invite-fields" .) (partial "invite-actions" .) "invite-panel"}}{{end}}
 
-{{define "invite-fields"}}{{fieldrow (list (field (dict "ID" "inv_for" "Label" "For" "Value" .Values.inv_for "Hint" "A note for the invite list. They pick their own username." "Error" .Errors.inv_for "Attrs" (attrs "form" "invite-form" "required" ""))) (field (dict "ID" "inv_role" "Label" "Role" "Control" "select" "Value" .Values.inv_role "Options" .Roles "Error" .Errors.inv_role "Attrs" (attrs "form" "invite-form")))) false}}
+{{define "invite-fields"}}{{fieldrow (list (field (dict "ID" "inv_for" "Label" "For" "Value" .Values.inv_for "Hint" "A note for the invite list. They pick their own username." "Error" .Errors.inv_for "Attrs" (attrs "form" "invite-form" "required" ""))) (field (dict "ID" "inv_role" "Label" "Role" "Control" "select" "Value" .Values.inv_role "Options" .Roles "Error" .Errors.inv_role "Attrs" (attrs "form" "invite-form"))) (field (dict "ID" "inv_project" "Label" "Access to" "Control" "select" "Value" .Values.inv_project "Options" .Access "Attrs" (attrs "form" "invite-form")))) false}}
 <p class="vk-field__hint">vink makes a one-time link that expires after 7 days. People who sign in through the proxy or OIDC need no invite; {{if .ByName}}add them by sign-in name instead.{{else}}their groups decide.{{end}}</p>{{end}}
 
 {{define "add-member-panel"}}<form id="add-member-form" class="vk-sr" method="post" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>{{panel "Add member" "" (partial "add-member-fields" .) (partial "add-member-actions" .) "add-member-panel"}}{{end}}
@@ -70,6 +73,13 @@
 <p class="vk-field__hint">A name vink has not seen yet becomes an account, so the role is there at the first visit.</p>{{end}}
 
 {{define "add-member-actions"}}{{button (dict "Label" "Add member" "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "add-member-form"))}}{{button (dict "Label" "Cancel" "Href" .CancelPath)}}{{if .InvitePath}}<a class="vk-link" href="{{.InvitePath}}">Invite a local account</a>{{end}}{{end}}
+
+{{define "access-panel"}}<form id="access-form" class="vk-sr" method="post" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>{{panel "Give access to one project" "" (partial "access-fields" .) (partial "access-actions" .) "access-panel"}}{{end}}
+
+{{define "access-fields"}}{{fieldrow (list (field (dict "ID" "acc_name" "Label" "Sign-in name" "Value" .Values.acc_name "Mono" true "Hint" .NameHint "Error" .Errors.acc_name "Attrs" (attrs "form" "access-form" "required" "" "autocomplete" "off"))) (field (dict "ID" "acc_project" "Label" "Project" "Control" "select" "Value" .Values.acc_project "Options" .Projects "Attrs" (attrs "form" "access-form"))) (field (dict "ID" "acc_role" "Label" "Role" "Control" "select" "Value" .Values.acc_role "Options" .Roles "Error" .Errors.acc_role "Attrs" (attrs "form" "access-form")))) false}}
+<p class="vk-field__hint">They see this project and no other, unless they have a role in the org. An admin of one project manages its settings and keys, not the org’s people.</p>{{end}}
+
+{{define "access-actions"}}{{button (dict "Label" "Give access" "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "access-form"))}}{{button (dict "Label" "Cancel" "Href" .CancelPath)}}{{if .InvitePath}}<a class="vk-link" href="{{.InvitePath}}">Invite a local account</a>{{end}}{{end}}
 
 {{define "invite-actions"}}{{button (dict "Label" "Create link" "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "invite-form"))}}{{button (dict "Label" "Cancel" "Href" .CancelPath)}}{{end}}
 

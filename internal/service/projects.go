@@ -15,7 +15,8 @@ type ProjectSummary struct {
 	domain.Project
 	OrgSlug string
 	OrgName string
-	Role    domain.Role
+	// Role is the higher of the org's role and the project's.
+	Role domain.Role
 }
 
 // CreateProject creates a project in orgID. The caller must be an org
@@ -120,8 +121,8 @@ func (s *Service) ListProjects(ctx context.Context, sc domain.Scope) ([]*domain.
 	return out, nil
 }
 
-// ProjectsForUser lists every project the user can see through a
-// membership, with the role. Instance admins see all projects as owner.
+// ProjectsForUser lists every project the user can see through a role in
+// its org or in the project itself, with the higher of the two. Instance admins see all projects as owner.
 func (s *Service) ProjectsForUser(ctx context.Context, userID string, instanceAdmin bool) ([]ProjectSummary, error) {
 	if instanceAdmin {
 		rows, err := s.db.Read().ListAllProjects(ctx)
@@ -140,7 +141,11 @@ func (s *Service) ProjectsForUser(ctx context.Context, userID string, instanceAd
 	}
 	out := make([]ProjectSummary, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, ProjectSummary{Project: *projectFromRow(r.Project), OrgSlug: r.OrgSlug, OrgName: r.OrgName, Role: domain.Role(r.Role)})
+		role := domain.Role(r.OrgRole)
+		if pr := domain.Role(r.ProjectRole); pr.Level() > role.Level() {
+			role = pr
+		}
+		out = append(out, ProjectSummary{Project: *projectFromRow(r.Project), OrgSlug: r.OrgSlug, OrgName: r.OrgName, Role: role})
 	}
 	return out, nil
 }

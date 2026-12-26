@@ -159,6 +159,11 @@ func (s *Service) ApplyAuthPolicy(ctx context.Context, p AuthPolicy) error {
 				if err != nil {
 					return err
 				}
+				inProjects, err := q.ConvertProjectMembershipsSource(ctx, sw.membership)
+				if err != nil {
+					return err
+				}
+				n += inProjects
 				s.log.Info("roles are set in vink now; the roles groups gave became ordinary ones", "setting", sw.setting+".roles", "memberships", n)
 				if err := s.record(ctx, q, domain.Scope{}, audit.Entry{Action: "auth.roles", Target: sw.setting, Detail: map[string]any{"from": RolesGroups, "to": RolesVink, "memberships": n}}); err != nil {
 					return err
@@ -168,6 +173,11 @@ func (s *Service) ApplyAuthPolicy(ctx context.Context, p AuthPolicy) error {
 				if err != nil {
 					return err
 				}
+				inProjects, err := q.CountLocalProjectMembershipsOfSource(ctx, sw.user)
+				if err != nil {
+					return err
+				}
+				n += inProjects
 				if n > 0 {
 					s.log.Warn("roles follow groups again, but roles set in vink stay and keep overriding them; remove them on the Members tabs to hand control back",
 						"setting", sw.setting+".roles", "memberships", n)

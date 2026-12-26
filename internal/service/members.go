@@ -35,7 +35,7 @@ func (s *Service) ListMembers(ctx context.Context, sc domain.Scope) ([]domain.Me
 
 func inviteFromRow(r db.Invite) domain.Invite {
 	return domain.Invite{
-		ID: r.ID, OrgID: r.OrgID, Role: domain.Role(r.Role), Note: r.Note, CreatedAt: domain.FromMillis(r.CreatedAt), ExpiresAt: domain.FromMillis(r.ExpiresAt),
+		ID: r.ID, OrgID: r.OrgID, ProjectID: strp(r.ProjectID), Role: domain.Role(r.Role), Note: r.Note, CreatedAt: domain.FromMillis(r.CreatedAt), ExpiresAt: domain.FromMillis(r.ExpiresAt),
 		UsedAt: domain.FromMillisPtr(r.UsedAt), RevokedAt: domain.FromMillisPtr(r.RevokedAt),
 	}
 }
@@ -44,6 +44,12 @@ func inviteFromRow(r db.Invite) domain.Invite {
 // Owners and instance admins may invite owners; admins the rest. The
 // token is returned once.
 func (s *Service) CreateInvite(ctx context.Context, sc domain.Scope, note string, role domain.Role) (*domain.Invite, string, error) {
+	return s.CreateProjectInvite(ctx, sc, note, role, "")
+}
+
+// CreateProjectInvite is CreateInvite into one project of the org, or the
+// whole org when projectID is empty.
+func (s *Service) CreateProjectInvite(ctx context.Context, sc domain.Scope, note string, role domain.Role, projectID string) (*domain.Invite, string, error) {
 	if err := requireOrgAdmin(sc); err != nil {
 		return nil, "", err
 	}
@@ -52,6 +58,18 @@ func (s *Service) CreateInvite(ctx context.Context, sc domain.Scope, note string
 	}
 	if role == domain.RoleOwner && !sc.InstanceAdmin && !sc.CanOwnOrg() {
 		return nil, "", domain.ErrForbidden
+	}
+	var project *string
+	slug := ""
+	if projectID != "" {
+		if !role.ValidInProject() {
+			return nil, "", validation("role", "owner is a role in the whole org; pick admin, member or viewer for one project")
+		}
+		p, err := s.projectOfOrg(ctx, sc, projectID)
+		if err != nil {
+			return nil, "", err
+		}
+		project, slug = &p.ID, p.Slug
 	}
 	note = strings.TrimSpace(note)
 	if note == "" {
@@ -72,15 +90,19 @@ func (s *Service) CreateInvite(ctx context.Context, sc domain.Scope, note string
 	var out domain.Invite
 	err = s.db.Tx(ctx, func(q *db.Queries) error {
 		row, err := q.CreateInvite(ctx, db.CreateInviteParams{
-			ID: domain.NewID(), OrgID: sc.OrgID, Role: string(role), Note: note, TokenHash: secrets.HashLink(token), CreatedBy: createdBy,
+			ID: domain.NewID(), OrgID: sc.OrgID, ProjectID: project, Role: string(role), Note: note, TokenHash: secrets.HashLink(token), CreatedBy: createdBy,
 			CreatedAt: domain.Millis(now), ExpiresAt: domain.Millis(now.Add(domain.InviteTTL)),
 		})
 		if err != nil {
 			return err
 		}
 		out = inviteFromRow(row)
+		out.ProjectSlug = slug
 		e := orgEntry(sc.OrgID, "invite.create", note, out.ID)
 		e.Detail = map[string]any{"role": string(role), "expires_at": out.ExpiresAt.UTC().Format(time.RFC3339)}
+		if slug != "" {
+			e.Detail["project"] = slug
+		}
 		return s.record(ctx, q, sc, e)
 	})
 	if err != nil {
@@ -101,7 +123,8 @@ func (s *Service) ListInvites(ctx context.Context, sc domain.Scope) ([]domain.In
 	}
 	out := make([]domain.Invite, 0, len(rows))
 	for _, r := range rows {
-		inv := inviteFromRow(db.Invite{ID: r.ID, OrgID: r.OrgID, Role: r.Role, Note: r.Note, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, UsedAt: r.UsedAt, RevokedAt: r.RevokedAt})
+		inv := inviteFromRow(db.Invite{ID: r.ID, OrgID: r.OrgID, ProjectID: r.ProjectID, Role: r.Role, Note: r.Note, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, UsedAt: r.UsedAt, RevokedAt: r.RevokedAt})
+		inv.ProjectSlug = strp(r.ProjectSlug)
 		inv.CreatedBy = nameOf(r.CreatedByName, r.CreatedBySubject)
 		inv.UsedBy = strp(r.UsedBySubject)
 		out = append(out, inv)
@@ -162,7 +185,8 @@ func (s *Service) InviteByToken(ctx context.Context, token string) (*domain.Invi
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "invite")
 	}
-	inv := inviteFromRow(db.Invite{ID: r.ID, OrgID: r.OrgID, Role: r.Role, Note: r.Note, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, UsedAt: r.UsedAt, RevokedAt: r.RevokedAt})
+	inv := inviteFromRow(db.Invite{ID: r.ID, OrgID: r.OrgID, ProjectID: r.ProjectID, Role: r.Role, Note: r.Note, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, UsedAt: r.UsedAt, RevokedAt: r.RevokedAt})
+	inv.ProjectSlug = strp(r.ProjectSlug)
 	inv.OrgSlug, inv.OrgName, inv.CreatedBy = r.OrgSlug, r.OrgName, nameOf(r.CreatedByName, r.CreatedBySubject)
 	return &inv, nil
 }
@@ -192,7 +216,12 @@ func (s *Service) AcceptInvite(ctx context.Context, token, subject, name, passwo
 		if n == 0 {
 			return domain.NotFound("invite")
 		}
-		if err := q.UpsertLocalMembership(ctx, db.UpsertLocalMembershipParams{UserID: u.ID, OrgID: inv.OrgID, Role: string(inv.Role), CreatedAt: domain.Millis(now)}); err != nil {
+		if inv.ProjectID != "" {
+			err = q.UpsertLocalProjectMembership(ctx, db.UpsertLocalProjectMembershipParams{UserID: u.ID, ProjectID: inv.ProjectID, Role: string(inv.Role), CreatedAt: domain.Millis(now)})
+		} else {
+			err = q.UpsertLocalMembership(ctx, db.UpsertLocalMembershipParams{UserID: u.ID, OrgID: inv.OrgID, Role: string(inv.Role), CreatedAt: domain.Millis(now)})
+		}
+		if err != nil {
 			return err
 		}
 		out = u
@@ -202,6 +231,9 @@ func (s *Service) AcceptInvite(ctx context.Context, token, subject, name, passwo
 		}
 		e := orgEntry(inv.OrgID, "invite.accept", inv.Note, inv.ID)
 		e.Detail = map[string]any{"role": string(inv.Role), "subject": u.Subject}
+		if inv.ProjectSlug != "" {
+			e.Detail["project"] = inv.ProjectSlug
+		}
 		return s.record(ctx, q, sc, e)
 	})
 	if err != nil {

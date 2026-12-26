@@ -299,13 +299,14 @@ type groupRules struct {
 	defaultOrg string
 }
 
-// mapGroupRules turns group names into org roles: the explicit group_map
-// first, then the group_pattern regex; the highest role per org wins.
+// mapGroupRules turns group names into roles, keyed by org slug or, for a
+// role in one project, "org/project": the explicit group_map first, then
+// the group_pattern regex; the highest role per key wins.
 func mapGroupRules(rules groupRules, groups []string) (map[string]domain.Role, bool) {
 	roles := map[string]domain.Role{}
 	admin := false
 	grant := func(org string, role domain.Role) {
-		if !role.Valid() || org == "" {
+		if !role.Valid() || org == "" || (strings.Contains(org, "/") && !role.ValidInProject()) {
 			return
 		}
 		if cur, ok := roles[org]; !ok || role.Level() > cur.Level() {
@@ -331,7 +332,11 @@ func mapGroupRules(rules groupRules, groups []string) (map[string]domain.Role, b
 		if m == nil {
 			continue
 		}
-		grant(m[rules.re.SubexpIndex("org")], domain.Role(m[rules.re.SubexpIndex("role")]))
+		where := m[rules.re.SubexpIndex("org")]
+		if i := rules.re.SubexpIndex("project"); i >= 0 && m[i] != "" {
+			where += "/" + m[i]
+		}
+		grant(where, domain.Role(m[rules.re.SubexpIndex("role")]))
 	}
 	if rules.defaultOrg != "" {
 		if _, ok := roles[rules.defaultOrg]; !ok {

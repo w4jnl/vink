@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -547,6 +548,9 @@ func newAdminUserCmd(f *adminFlags) *cobra.Command {
 					for _, m := range u.Roles {
 						roles = append(roles, m.Org+":"+string(m.Role))
 					}
+					for _, m := range u.ProjectRoles {
+						roles = append(roles, m.Org+"/"+m.Project+":"+string(m.Role))
+					}
 					status := "active"
 					if u.Disabled {
 						status = "disabled"
@@ -585,11 +589,11 @@ func newAdminUserCmd(f *adminFlags) *cobra.Command {
 	disable := patch("disable", "Keep a user from signing in; their sessions end and the admin keys they made are revoked", "is disabled", adminapi.UserPatch{Disabled: &yes})
 	enable := patch("enable", "Let a disabled user sign in again", "is enabled", adminapi.UserPatch{Disabled: &no})
 
-	var email, name, orgSlug, role, source string
+	var email, name, orgSlug, projectSlug, role, source string
 	var passwordStdin bool
 	create := &cobra.Command{
 		Use:   "create <user>",
-		Short: "Create an account, optionally with a role in an org",
+		Short: "Create an account, optionally with a role in an org or in one project",
 		Long: `Create an account. --source local (the default) makes one that signs in
 with a password, read from stdin. --source proxy or oidc makes one for a
 person who signs in through the proxy or the identity provider, before
@@ -597,6 +601,9 @@ their first visit, so roles can be given ahead; the name is normalised as
 that provider's settings say (strip_realm, lowercase).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if projectSlug != "" && orgSlug == "" {
+				return cli.UserError("--project needs --org")
+			}
 			in := adminapi.UserCreate{Subject: args[0], Source: source, Email: email, Name: name}
 			switch source {
 			case "local":
@@ -619,8 +626,8 @@ that provider's settings say (strip_realm, lowercase).`,
 					return err
 				}
 				if orgSlug != "" {
-					if _, err := r.b.Grant(ctx, u.Subject, orgSlug, domain.Role(role)); err != nil {
-						return fmt.Errorf("created user %s, but the role in %s: %w", u.Subject, orgSlug, err)
+					if _, err := grantRole(ctx, r.b, u.Subject, orgSlug, projectSlug, domain.Role(role)); err != nil {
+						return fmt.Errorf("created user %s, but the role in %s: %w", u.Subject, place(orgSlug, projectSlug), err)
 					}
 				}
 				if source == "local" {
@@ -636,45 +643,62 @@ that provider's settings say (strip_realm, lowercase).`,
 	create.Flags().StringVar(&email, "email", "", "email address")
 	create.Flags().StringVar(&name, "name", "", "display name")
 	create.Flags().StringVar(&orgSlug, "org", "", "org to add the user to")
-	create.Flags().StringVar(&role, "role", "member", "role in that org: owner, admin, member or viewer")
+	create.Flags().StringVar(&projectSlug, "project", "", "only this project of the org")
+	create.Flags().StringVar(&role, "role", "member", "role there: owner (whole org only), admin, member or viewer")
 	create.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin (local accounts)")
 
-	var grantOrg, grantRole string
+	var grantOrg, grantProject, roleName string
 	grant := &cobra.Command{
-		Use:   "grant <user> --org <slug> --role <role>",
-		Short: "Give an existing user a role in an org, or change it",
-		Args:  cobra.ExactArgs(1),
+		Use:   "grant <user> --org <slug> [--project <slug>] --role <role>",
+		Short: "Give an existing user a role in an org or in one project, or change it",
+		Long: `Give an existing user a role. With --org alone it holds in every project of
+the org; with --project in that one project, where the higher of the two
+counts.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.run(cmd, func(r adminRun) error {
-				u, err := r.b.Grant(cmd.Context(), args[0], grantOrg, domain.Role(grantRole))
+				u, err := grantRole(cmd.Context(), r.b, args[0], grantOrg, grantProject, domain.Role(roleName))
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s in %s\n", u.Subject, grantRole, grantOrg)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s in %s\n", u.Subject, roleName, place(grantOrg, grantProject))
 				return nil
 			})
 		},
 	}
 	grant.Flags().StringVar(&grantOrg, "org", "", "org slug (required)")
-	grant.Flags().StringVar(&grantRole, "role", "member", "owner, admin, member or viewer")
+	grant.Flags().StringVar(&grantProject, "project", "", "only this project of the org")
+	grant.Flags().StringVar(&roleName, "role", "member", "owner (whole org only), admin, member or viewer")
 	_ = grant.MarkFlagRequired("org")
 
-	var revokeOrg string
+	var revokeOrg, revokeProject string
 	revoke := &cobra.Command{
-		Use:   "revoke <user> --org <slug>",
-		Short: "Remove a user from an org; the last owner stays",
-		Args:  cobra.ExactArgs(1),
+		Use:   "revoke <user> --org <slug> [--project <slug>]",
+		Short: "Remove a user's role in an org or in one project; the last owner stays",
+		Long: `Remove a user's role. --org alone ends the role in the whole org and keeps
+roles in single projects; --project ends the one in that project.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.run(cmd, func(r adminRun) error {
-				if err := r.b.Ungrant(cmd.Context(), args[0], revokeOrg); err != nil {
+				ctx := cmd.Context()
+				if revokeProject != "" {
+					if err := r.b.UngrantProject(ctx, args[0], revokeOrg, revokeProject); err != nil {
+						return err
+					}
+				} else if err := r.b.Ungrant(ctx, args[0], revokeOrg); err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s is no longer in %s\n", args[0], revokeOrg)
+				u, err := r.b.GetUser(ctx, args[0])
+				if err != nil { // the role is gone all the same
+					u = &adminapi.User{Subject: args[0]}
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), revoked(u, revokeOrg, revokeProject))
 				return nil
 			})
 		},
 	}
 	revoke.Flags().StringVar(&revokeOrg, "org", "", "org slug (required)")
+	revoke.Flags().StringVar(&revokeProject, "project", "", "only the role in this project")
 	_ = revoke.MarkFlagRequired("org")
 	totpReset := &cobra.Command{
 		Use:   "totp-reset <user>",
@@ -887,4 +911,39 @@ func parseExpires(s string) (time.Duration, error) {
 		return 0, cli.UserError("--expires: %v; use days, like 30d, 90d or 365d", err)
 	}
 	return d.Std(), nil
+}
+
+// grantRole gives a role in an org, or in one project of it.
+func grantRole(ctx context.Context, b adminapi.Backend, subject, org, project string, role domain.Role) (*adminapi.User, error) {
+	if project != "" {
+		return b.GrantProject(ctx, subject, org, project, role)
+	}
+	return b.Grant(ctx, subject, org, role)
+}
+
+// place names an org, or a project as org/project.
+func place(org, project string) string {
+	if project == "" {
+		return org
+	}
+	return org + "/" + project
+}
+
+// revoked says what a revoke ended and what the person can still see there.
+func revoked(u *adminapi.User, org, project string) string {
+	var left []string
+	for _, r := range u.Roles {
+		if r.Org == org {
+			left = append(left, string(r.Role)+" in "+org)
+		}
+	}
+	for _, r := range u.ProjectRoles {
+		if r.Org == org {
+			left = append(left, string(r.Role)+" in "+place(org, r.Project))
+		}
+	}
+	if len(left) == 0 {
+		return u.Subject + " is no longer in " + place(org, project)
+	}
+	return u.Subject + " lost the role in " + place(org, project) + " and is still " + strings.Join(left, ", ")
 }

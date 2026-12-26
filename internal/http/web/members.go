@@ -43,6 +43,8 @@ type invitePanel struct {
 	Action, CancelPath, CSRF string
 	Values, Errors           map[string]string
 	Roles                    []ui.Option
+	// Access picks the whole org or one project.
+	Access []ui.Option
 	// ByName is set when roles are set in vink, so the hint can say
 	// people from the provider are added by name instead.
 	ByName bool
@@ -54,6 +56,13 @@ type addPanel struct {
 	Action, CancelPath, CSRF, InvitePath, NameHint string
 	Values, Errors                                 map[string]string
 	Roles                                          []ui.Option
+}
+
+// accessPanel gives someone a role in one project.
+type accessPanel struct {
+	Action, CancelPath, CSRF, InvitePath, NameHint string
+	Values, Errors                                 map[string]string
+	Projects, Roles                                []ui.Option
 }
 
 type ownerActions struct {
@@ -74,6 +83,10 @@ type membersData struct {
 	AddByName    bool
 	AddPanel     *addPanel
 	Panel        *invitePanel
+	AccessPanel  *accessPanel
+	HasProjects  bool
+	Access       []memberRow
+	AccessCount  string
 	Members      []memberRow
 	Invites      []inviteRow
 	InviteCounts string
@@ -87,6 +100,7 @@ type membersData struct {
 type membersOpts struct {
 	panel      *invitePanel
 	addPanel   *addPanel
+	access     *accessPanel
 	createdID  string // the invite whose link shows once
 	createdURL string // the link itself
 	flash      string // a sentence under the lede
@@ -170,7 +184,7 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 	if err != nil {
 		return membersData{}, err
 	}
-	d := membersData{adminData: ad, Panel: o.panel, AddPanel: o.addPanel, Flash: o.flash, FlashTone: o.flashTone}
+	d := membersData{adminData: ad, Panel: o.panel, AddPanel: o.addPanel, AccessPanel: o.access, Flash: o.flash, FlashTone: o.flashTone}
 	d.AddByName = h.svc.AuthPolicy(c.r.Context()).AddSource() != ""
 	if d.Flash == "" {
 		d.Flash = c.r.URL.Query().Get("flash")
@@ -183,6 +197,17 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 	if err != nil {
 		return d, err
 	}
+	projects, err := h.svc.ListProjects(ctx, c.scope)
+	if err != nil {
+		return d, err
+	}
+	if d.Panel != nil {
+		d.Panel.Access = append([]ui.Option{{Value: "", Label: "every project in " + c.org.Slug}}, projectOptions(projects)...)
+	}
+	if d.AccessPanel != nil {
+		d.AccessPanel.Projects = projectOptions(projects)
+	}
+	d.HasProjects = len(projects) > 0
 	owner := c.principal.InstanceAdmin || c.scope.CanOwnOrg()
 	root := c.orgPath() + "/members"
 	derived := map[string]int{}
@@ -217,6 +242,9 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 		}
 		d.Members = append(d.Members, row)
 	}
+	if err := h.projectAccess(c, &d, members, derived, o); err != nil {
+		return d, err
+	}
 	if n := derived["header"]; n > 0 {
 		d.GroupNotes = append(d.GroupNotes, &noteData{Tone: "info", Title: plural(n, "member") + " " + isAre(n) + " from the proxy.", Text: h.authn.GroupHint("header", c.org.Slug)})
 	}
@@ -232,6 +260,9 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 	for _, inv := range invites {
 		state := inv.State(c.now)
 		row := inviteRow{ID: inv.ID, Lead: string(ui.Avatar(inv.Note)), Title: "for " + inv.Note, Sub: "created by " + inv.CreatedBy + " · " + dayOrClock(inv.CreatedAt, c.now, loc)}
+		if inv.ProjectSlug != "" {
+			row.Sub += " · only " + inv.ProjectSlug
+		}
 		row.Cells = []ui.Cell{{HTML: ui.Tag(string(inv.Role))}}
 		switch state {
 		case domain.InviteOpen:
@@ -278,10 +309,6 @@ func (h *Web) membersData(c *reqCtx, o membersOpts) (membersData, error) {
 			}
 		}
 		sort.Slice(oa.Candidates, func(i, j int) bool { return oa.Candidates[i].Label < oa.Candidates[j].Label })
-		projects, err := h.svc.ListProjects(ctx, c.scope)
-		if err != nil {
-			return d, err
-		}
 		if len(projects) == 0 {
 			oa.CanDelete = true
 			oa.DeleteSub = "Deletes " + c.org.Slug + " with its members, invites, agents and keys. Nothing is left."
@@ -306,7 +333,8 @@ func dayOrClock(t, now time.Time, loc *time.Location) string {
 }
 
 // membersList is the tab; ?invite=1 opens the invite panel, ?add=1 the
-// Add member panel when roles are set in vink.
+// Add member panel when roles are set in vink, ?access=1 the panel for one
+// project.
 func (h *Web) membersList(c *reqCtx) error {
 	o := membersOpts{}
 	switch {
@@ -314,6 +342,8 @@ func (h *Web) membersList(c *reqCtx) error {
 		o.panel = h.newInvitePanel(c)
 	case c.r.URL.Query().Get("add") == "1" && h.svc.AuthPolicy(c.r.Context()).AddSource() != "":
 		o.addPanel = h.newAddPanel(c)
+	case c.r.URL.Query().Get("access") == "1":
+		o.access = h.newAccessPanel(c)
 	}
 	return h.membersTab(c, http.StatusOK, o)
 }
@@ -351,7 +381,8 @@ func (h *Web) createInvite(c *reqCtx) error {
 	p := h.newInvitePanel(c)
 	p.Values["inv_for"] = strings.TrimSpace(c.r.PostFormValue("inv_for"))
 	p.Values["inv_role"] = strings.TrimSpace(c.r.PostFormValue("inv_role"))
-	inv, token, err := h.svc.CreateInvite(c.r.Context(), c.scope, p.Values["inv_for"], domain.Role(p.Values["inv_role"]))
+	p.Values["inv_project"] = strings.TrimSpace(c.r.PostFormValue("inv_project"))
+	inv, token, err := h.svc.CreateProjectInvite(c.r.Context(), c.scope, p.Values["inv_for"], domain.Role(p.Values["inv_role"]), p.Values["inv_project"])
 	if err != nil {
 		if ve, ok := domain.AsValidation(err); ok {
 			for _, fe := range ve.Errors {
@@ -414,14 +445,24 @@ func (h *Web) memberRowResponse(c *reqCtx, status int, userID, msg string) error
 }
 
 func (h *Web) removeMember(c *reqCtx) error {
-	err := h.svc.RemoveMembership(c.r.Context(), c.scope, c.r.PathValue("user"), c.org.ID)
+	userID := c.r.PathValue("user")
+	err := h.svc.RemoveMembership(c.r.Context(), c.scope, userID, c.org.ID)
 	if err != nil {
 		if ve, ok := domain.AsValidation(err); ok {
 			return h.membersTab(c, http.StatusUnprocessableEntity, membersOpts{flash: capitalise(ve.Errors[0].Msg) + ".", flashTone: "error"})
 		}
 		return err
 	}
-	return h.redirect(c, c.orgPath()+"/members?flash="+url.QueryEscape("Member removed."))
+	flash := "Member removed."
+	if left, err := h.svc.ProjectMembershipsForUser(c.r.Context(), userID); err == nil {
+		for _, m := range left {
+			if m.OrgID == c.org.ID {
+				flash = "Member removed. Their access to single projects stays; it is listed under Project access."
+				break
+			}
+		}
+	}
+	return h.redirect(c, c.orgPath()+"/members?flash="+url.QueryEscape(flash))
 }
 
 func (h *Web) revokeInvite(c *reqCtx) error {
@@ -495,7 +536,7 @@ func (h *Web) inviteForm(c *reqCtx, inv *domain.Invite, values map[string]string
 		values = map[string]string{}
 	}
 	d := inviteFormData{
-		base: h.baseFor(c, "Join "+inv.OrgSlug, ""), Action: c.href(c.r.URL.Path), Org: inv.OrgSlug, Role: string(inv.Role), Inviter: inv.CreatedBy,
+		base: h.baseFor(c, "Join "+joinTarget(inv), ""), Action: c.href(c.r.URL.Path), Org: joinTarget(inv), Role: string(inv.Role), Inviter: inv.CreatedBy,
 		Expires: inv.ExpiresAt.In(time.UTC).Format("Mon 2 Jan"), Values: values, Errors: map[string]string{},
 	}
 	d.Fill = true
@@ -512,7 +553,7 @@ func (h *Web) expiredInvite(c *reqCtx, inv *domain.Invite) error {
 	}
 	page := authPage{
 		Heading: "This invite has expired",
-		Lead:    "The link to join " + inv.OrgSlug + " was valid for 7 days and ran out on " + ran.UTC().Format("Mon 2 Jan") + ".",
+		Lead:    "The link to join " + joinTarget(inv) + " was valid for 7 days and ran out on " + ran.UTC().Format("Mon 2 Jan") + ".",
 		KV:      []kv{{"org", inv.OrgSlug}, {"invited by", inv.CreatedBy}, {"role", string(inv.Role)}, {"expired", ran.UTC().Format("Mon 2 Jan 15:04 MST")}},
 		Note:    "Ask " + inv.CreatedBy + " or another admin of " + inv.OrgSlug + " for a new link. A link that was already used shows this page too.",
 		Actions: []ui.ButtonProps{{Label: "Go to sign in", Variant: "primary", Href: c.href("/login")}},

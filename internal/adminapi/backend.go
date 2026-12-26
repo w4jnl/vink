@@ -30,6 +30,8 @@ type Backend interface {
 	CreateResetLink(ctx context.Context, subject string) (*ResetLink, error)
 	Grant(ctx context.Context, subject, org string, role domain.Role) (*User, error)
 	Ungrant(ctx context.Context, subject, org string) error
+	GrantProject(ctx context.Context, subject, org, project string, role domain.Role) (*User, error)
+	UngrantProject(ctx context.Context, subject, org, project string) error
 	ListAdminKeys(ctx context.Context) ([]AdminKey, error)
 	RevokeAdminKey(ctx context.Context, id string) error
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -274,29 +275,12 @@ func (s *Service) AddMember(ctx context.Context, sc domain.Scope, subject string
 	}
 	var out *domain.User
 	err := s.db.Tx(ctx, func(q *db.Queries) error {
-		var u *domain.User
-		row, err := q.GetUserBySubject(ctx, subject)
-		switch {
-		case db.IsNotFound(err):
-			if u, err = s.createProviderUser(ctx, q, subject, "", "", source); err != nil {
-				return err
-			}
-			if err := s.record(ctx, q, sc, audit.Entry{Action: "user.create", Target: u.Subject, TargetID: u.ID, Detail: map[string]any{"source": source}}); err != nil {
-				return err
-			}
-		case err != nil:
+		u, err := s.providerUserByName(ctx, q, sc, source, subject)
+		if err != nil {
 			return err
-		default:
-			u = userFromRow(row)
-			if u.Source == "local" {
-				return validation("subject", subject+" is a local account here; invite them, or ask an instance admin")
-			}
-			if pol.For(u.Source).GroupsDecide() {
-				return validation("subject", subject+"’s roles come from the groups of "+SettingFor(u.Source)+"; change them there")
-			}
-			if _, err := q.GetMembership(ctx, db.GetMembershipParams{UserID: u.ID, OrgID: sc.OrgID}); err == nil {
-				return domain.Conflict(subject + " is a member already")
-			}
+		}
+		if _, err := q.GetMembership(ctx, db.GetMembershipParams{UserID: u.ID, OrgID: sc.OrgID}); err == nil {
+			return domain.Conflict(subject + " is a member already")
 		}
 		if err := q.UpsertLocalMembership(ctx, db.UpsertLocalMembershipParams{UserID: u.ID, OrgID: sc.OrgID, Role: string(role), CreatedAt: domain.Millis(s.now())}); err != nil {
 			return err
@@ -311,6 +295,36 @@ func (s *Service) AddMember(ctx context.Context, sc domain.Scope, subject string
 	}
 	s.log.Info("member added by name", "org_id", sc.OrgID, "user", out.Subject, "role", role, "actor", sc.Actor)
 	return out, nil
+}
+
+// providerUserByName finds the account behind a normalised sign-in name, or
+// makes one for the provider source. It refuses a local account and one
+// whose roles its provider's groups decide.
+func (s *Service) providerUserByName(ctx context.Context, q *db.Queries, sc domain.Scope, source, subject string) (*domain.User, error) {
+	row, err := q.GetUserBySubject(ctx, subject)
+	if db.IsNotFound(err) {
+		u, err := s.createProviderUser(ctx, q, subject, "", "", source)
+		if err != nil {
+			return nil, err
+		}
+		return u, s.record(ctx, q, sc, audit.Entry{Action: "user.create", Target: u.Subject, TargetID: u.ID, Detail: map[string]any{"source": source}})
+	}
+	if err != nil {
+		return nil, err
+	}
+	u := userFromRow(row)
+	if u.Source == "local" {
+		return nil, validation("subject", subject+" is a local account here; invite them, or ask an instance admin")
+	}
+	return u, s.groupsLocked(ctx, u)
+}
+
+// groupsLocked refuses a role for someone whose provider's groups decide.
+func (s *Service) groupsLocked(ctx context.Context, u *domain.User) error {
+	if u.Source != "local" && s.AuthPolicy(ctx).For(u.Source).GroupsDecide() {
+		return validation("subject", u.Subject+"’s roles come from the groups of "+SettingFor(u.Source)+"; change them there")
+	}
+	return nil
 }
 
 // derivedLocked refuses a change to a role that a provider's groups own:
@@ -544,59 +558,85 @@ func (s *Service) MembershipsForUser(ctx context.Context, userID string) ([]doma
 	return out, nil
 }
 
-// SyncHeaderMemberships makes the user's header-derived memberships equal
-// to roles (org slug to role). A role of another source in the same org
-// (set in vink, or from OIDC) is never replaced. Unknown org slugs are
-// ignored. It writes only when something differs.
+// SyncHeaderMemberships is SyncDerivedMemberships for the proxy.
 func (s *Service) SyncHeaderMemberships(ctx context.Context, userID string, roles map[string]domain.Role) error {
 	return s.SyncDerivedMemberships(ctx, userID, roles, "header")
 }
 
-// SyncDerivedMemberships is SyncHeaderMemberships for any provider:
-// source is header or oidc.
+// SyncDerivedMemberships makes the roles the user has from a provider
+// (source header or oidc) equal to roles, keyed by org slug or, for one
+// project, "org/project". A role of another source in the same org or
+// project (set in vink, or from the other provider) is never replaced.
+// Unknown slugs are ignored, and so is owner in one project. It writes
+// only when something differs.
 func (s *Service) SyncDerivedMemberships(ctx context.Context, userID string, roles map[string]domain.Role, source string) error {
-	current, err := s.MembershipsForUser(ctx, userID)
+	inOrgs, err := s.MembershipsForUser(ctx, userID)
 	if err != nil {
 		return err
 	}
-	want := map[string]domain.Role{}
-	for slug, role := range roles {
+	inProjects, err := s.ProjectMembershipsForUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	wantOrgs, wantProjects := map[string]domain.Role{}, map[string]domain.Role{}
+	for key, role := range roles {
+		slug, projectSlug, one := strings.Cut(key, "/")
 		org, err := s.db.Read().GetOrgBySlug(ctx, slug)
-		if err != nil {
-			if db.IsNotFound(err) {
-				continue
-			}
-			return err
-		}
-		want[org.ID] = role
-	}
-	// an org where the user holds a role of another source (set in vink,
-	// or from the other provider) stays as it is: groups never override it
-	for _, m := range current {
-		if m.Source != source {
-			delete(want, m.OrgID)
-		}
-	}
-	same := true
-	seen := 0
-	for _, m := range current {
-		if m.Source != source {
+		if db.IsNotFound(err) {
 			continue
 		}
-		seen++
-		if want[m.OrgID] != m.Role {
-			same = false
+		if err != nil {
+			return err
+		}
+		if !one {
+			wantOrgs[org.ID] = role
+			continue
+		}
+		if !role.ValidInProject() {
+			continue
+		}
+		p, err := s.db.Read().GetProjectBySlug(ctx, db.GetProjectBySlugParams{OrgID: org.ID, Slug: projectSlug})
+		if db.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		wantProjects[p.ID] = role
+	}
+	haveOrgs, haveProjects := map[string]domain.Role{}, map[string]domain.Role{}
+	for _, m := range inOrgs {
+		if m.Source == source {
+			haveOrgs[m.OrgID] = m.Role
+		} else {
+			delete(wantOrgs, m.OrgID)
 		}
 	}
-	if same && seen == len(want) {
+	for _, m := range inProjects {
+		if m.Source == source {
+			haveProjects[m.ProjectID] = m.Role
+		} else {
+			delete(wantProjects, m.ProjectID)
+		}
+	}
+	if maps.Equal(haveOrgs, wantOrgs) && maps.Equal(haveProjects, wantProjects) {
 		return nil
 	}
+	now := domain.Millis(s.now())
 	return s.db.Tx(ctx, func(q *db.Queries) error {
 		if err := q.DeleteMembershipsBySource(ctx, db.DeleteMembershipsBySourceParams{UserID: userID, Source: source}); err != nil {
 			return err
 		}
-		for orgID, role := range want {
-			if err := q.UpsertDerivedMembership(ctx, db.UpsertDerivedMembershipParams{UserID: userID, OrgID: orgID, Role: string(role), Source: source, CreatedAt: domain.Millis(s.now())}); err != nil {
+		if err := q.DeleteProjectMembershipsBySource(ctx, db.DeleteProjectMembershipsBySourceParams{UserID: userID, Source: source}); err != nil {
+			return err
+		}
+		for orgID, role := range wantOrgs {
+			if err := q.UpsertDerivedMembership(ctx, db.UpsertDerivedMembershipParams{UserID: userID, OrgID: orgID, Role: string(role), Source: source, CreatedAt: now}); err != nil {
+				return err
+			}
+		}
+		for projectID, role := range wantProjects {
+			if err := q.UpsertDerivedProjectMembership(ctx, db.UpsertDerivedProjectMembershipParams{UserID: userID, ProjectID: projectID, Role: string(role), Source: source, CreatedAt: now}); err != nil {
 				return err
 			}
 		}

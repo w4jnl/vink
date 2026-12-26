@@ -269,6 +269,10 @@ go down for lack of an agent.
   ping key, make read-only API keys), admin (rotate the ping key, read-write keys, projects,
   members, agents, org channels, routes and pages) and owner (transfer or delete the org). Instance admins see every org and set
   quotas. A request for another tenant's resource is a 404.
+- A person can have a role in one project instead, or a higher one there than in the org. They
+  see that project and nothing else of the org. Give it on the org's Members tab under Project
+  access, with an invite into one project, or with
+  `vink admin user grant anna --org homelab --project shop --role viewer`.
 - Invites are one-time links that expire after seven days and create a local account with its
   membership; owners invite owners.
 - Local accounts: argon2id passwords, sessions you can list and sign out, TOTP from an
@@ -279,7 +283,8 @@ go down for lack of an agent.
   `docs/deploy/traefik-authelia.yaml` shows the Authelia side.
 - OpenID Connect uses the authorization-code flow with PKCE, checks the state and the nonce, and
   maps the groups claim to roles the same way proxy mode maps a header: a group `vink:<org>:<role>`
-  grants that role, `vink:admin` makes an instance admin.
+  grants that role, `vink:<org>/<project>:<role>` grants it in one project, `vink:admin` makes an
+  instance admin.
 - Where groups cannot be shaped, such as AD behind Apache and Kerberos, `roles = "vink"` on the
   proxy or OIDC sets roles in vink instead: org admins add people by sign-in name, and
   `instance_admins` names the first instance admins.
