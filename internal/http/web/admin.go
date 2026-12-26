@@ -130,7 +130,7 @@ func (h *Web) adminData(c *reqCtx, tab string) (adminData, error) {
 	}
 	switch tab {
 	case "members":
-		d.Lede = "Roles apply to every project in " + c.org.Slug + ". Admins manage members and projects; only owners transfer ownership or delete the org."
+		d.Lede = "Roles apply to every project in " + c.org.Slug + ", unless you give access to one project. Admins manage members and projects; only owners transfer ownership or delete the org."
 	case "projects":
 		d.Lede = "A project holds monitors, channels, routes and keys. Roles in " + c.org.Slug + " apply to every project."
 	case "channels":

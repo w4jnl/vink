@@ -45,6 +45,8 @@ type Principal struct {
 	User          domain.User
 	InstanceAdmin bool
 	Memberships   []domain.Membership
+	// Projects are roles in single projects, beside the orgs'.
+	Projects []domain.ProjectMembership
 	// Session is set for local sessions; proxy identities have none.
 	Session *service.Session
 	// Source is "session" or "proxy".
@@ -65,6 +67,31 @@ func (p *Principal) RoleIn(orgID string) (domain.Role, bool) {
 		}
 	}
 	return "", false
+}
+
+// RoleInProject returns the principal's role in a project: the higher of
+// the org's and the project's own. projectRole says the project's is the
+// higher one, so it gives nothing in the org.
+func (p *Principal) RoleInProject(project *domain.Project) (role domain.Role, projectRole, ok bool) {
+	role, ok = p.RoleIn(project.OrgID)
+	for _, m := range p.Projects {
+		if m.ProjectID == project.ID && m.Role.Level() > role.Level() {
+			return m.Role, true, true
+		}
+	}
+	return role, false, ok
+}
+
+// loadRoles reads the person's roles in orgs and in single projects.
+func (a *Authenticator) loadRoles(ctx context.Context, p *Principal) (*Principal, error) {
+	var err error
+	if p.Memberships, err = a.svc.MembershipsForUser(ctx, p.User.ID); err != nil {
+		return nil, err
+	}
+	if p.Projects, err = a.svc.ProjectMembershipsForUser(ctx, p.User.ID); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // CSRF returns the session's token, or "" for proxy identities.
@@ -205,13 +232,14 @@ func (a *Authenticator) GroupHint(source, orgSlug string) string {
 	}
 	var parts []string
 	if pattern == "" || pattern == config.DefaultGroupPattern {
-		parts = append(parts, "groups named vink:"+orgSlug+":<role>")
+		parts = append(parts, "groups named vink:"+orgSlug+":<role>, or vink:"+orgSlug+"/<project>:<role> for one project")
 	} else {
 		parts = append(parts, "groups matching "+pattern)
 	}
 	mapped := false
 	for _, target := range groupMap {
-		if org, _, _ := strings.Cut(target, ":"); org == orgSlug {
+		where, _, _ := strings.Cut(target, ":")
+		if org, _, _ := strings.Cut(where, "/"); org == orgSlug {
 			mapped = true
 		}
 	}
@@ -235,7 +263,7 @@ func (a *Authenticator) AccessHint(source string) string {
 	}
 	hint := "a group matching " + pattern
 	if pattern == "" || pattern == config.DefaultGroupPattern {
-		hint = "vink:<org>:<role>, for example vink:homelab:viewer"
+		hint = "vink:<org>:<role> or vink:<org>/<project>:<role>, for example vink:homelab:viewer"
 	}
 	if len(groupMap) > 0 {
 		hint += ", or a group in " + setting + ".group_map"
@@ -374,11 +402,7 @@ func (a *Authenticator) fromProxy(r *http.Request) (*Principal, error) {
 	if err := a.applyRoles(ctx, user, "header", a.cfg.Proxy.Roles, a.proxyAdmins, roles, instanceAdmin); err != nil {
 		return nil, err
 	}
-	memberships, err := a.svc.MembershipsForUser(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Memberships: memberships, Source: "proxy", Groups: groups}, nil
+	return a.loadRoles(ctx, &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Source: "proxy", Groups: groups})
 }
 
 // applyRoles puts a provider's say over a person's roles into vink at a
@@ -485,11 +509,7 @@ func (a *Authenticator) fromSession(r *http.Request) (*Principal, error) {
 		return nil, nil
 	}
 	a.svc.SeenSession(ctx, sess, middleware.ClientIP(r))
-	memberships, err := a.svc.MembershipsForUser(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Memberships: memberships, Session: sess, Source: "session"}, nil
+	return a.loadRoles(ctx, &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Session: sess, Source: "session"})
 }
 
 // LoginNext verifies a local password, rate-limited per IP and per
@@ -542,15 +562,11 @@ func (a *Authenticator) startSession(w http.ResponseWriter, r *http.Request, use
 		return nil, err
 	}
 	a.setCookie(w, sess.ID, sess.ExpiresAt)
-	memberships, err := a.svc.MembershipsForUser(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
 	a.log.Info("login", "subject", user.Subject, "method", method, "ip", middleware.ClientIP(r))
 	if err := a.svc.RecordSignInDetail(ctx, user, user.Subject, method, true, extra); err != nil {
 		return nil, err
 	}
-	return &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Memberships: memberships, Session: sess, Source: "session"}, nil
+	return a.loadRoles(ctx, &Principal{User: *user, InstanceAdmin: user.InstanceAdmin, Session: sess, Source: "session"})
 }
 
 // Challenge returns the open code step of this browser, if any.
@@ -710,18 +726,19 @@ func (a *Authenticator) KeyScope(ctx context.Context, token string) (domain.Scop
 }
 
 // UserScope binds a principal to a project. A principal without a role in
-// the project's org gets ErrNotFound, never ErrForbidden, so other
+// the project or its org gets ErrNotFound, never ErrForbidden, so other
 // tenants' projects are indistinguishable from missing ones.
 func (a *Authenticator) UserScope(p *Principal, project *domain.Project) (domain.Scope, error) {
 	if p == nil {
 		return domain.Scope{}, domain.ErrUnauthorized
 	}
-	role, ok := p.RoleIn(project.OrgID)
+	role, projectRole, ok := p.RoleInProject(project)
 	if !ok {
 		return domain.Scope{}, domain.NotFound("project")
 	}
 	return domain.Scope{
-		OrgID: project.OrgID, ProjectID: project.ID, UserID: p.User.ID, Role: role, InstanceAdmin: p.InstanceAdmin, Actor: "user:" + p.User.Subject,
+		OrgID: project.OrgID, ProjectID: project.ID, UserID: p.User.ID, Role: role, ProjectRole: projectRole, InstanceAdmin: p.InstanceAdmin,
+		Actor: "user:" + p.User.Subject,
 	}, nil
 }
 

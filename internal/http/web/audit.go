@@ -471,14 +471,14 @@ var auditTexts = sync.OnceValue(func() map[string]func(l auditLine) string {
 		"member.role": func(l auditLine) string {
 			from, to := l.str("from"), l.str("to")
 			if from == "" {
-				return "added " + l.who + " as " + to
+				return "added " + l.who + " as " + to + l.project(" in")
 			}
-			return "changed the role of " + l.who + ": " + from + " → " + to
+			return "changed the role of " + l.who + l.project(" in") + ": " + from + " → " + to
 		},
-		"member.remove": func(l auditLine) string { return "removed " + l.who },
-		"invite.create": func(l auditLine) string { return "invited " + l.who + " as " + l.str("role") },
+		"member.remove": func(l auditLine) string { return "removed " + l.who + l.project(" from") },
+		"invite.create": func(l auditLine) string { return "invited " + l.who + " as " + l.str("role") + l.project(" in") },
 		"invite.accept": func(l auditLine) string {
-			return "joined as " + l.str("subject") + " (" + l.str("role") + ") through the invite for " + l.who
+			return "joined as " + l.str("subject") + " (" + l.str("role") + l.project(" in") + ") through the invite for " + l.who
 		},
 		"invite.revoke": func(l auditLine) string { return "revoked the invite for " + l.who },
 

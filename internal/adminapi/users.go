@@ -24,6 +24,25 @@ type User struct {
 	CreatedAt     time.Time  `json:"created_at"`
 	LastSeenAt    *time.Time `json:"last_seen_at"`
 	Roles         []Role     `json:"roles"`
+	// ProjectRoles are roles in single projects, beside the orgs' roles.
+	ProjectRoles []ProjectRole `json:"project_roles"`
+}
+
+// ProjectRole is a user's role in one project.
+type ProjectRole struct {
+	Org     string      `json:"org"`
+	Project string      `json:"project"`
+	Role    domain.Role `json:"role"`
+	Source  string      `json:"source"`
+}
+
+// ProjectRolesOf is the wire form of a person's roles in single projects.
+func ProjectRolesOf(ms []domain.ProjectMembership) []ProjectRole {
+	out := make([]ProjectRole, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, ProjectRole{Org: m.OrgSlug, Project: m.ProjectSlug, Role: m.Role, Source: m.Source})
+	}
+	return out
 }
 
 // Role is a user's role in an org, and where it comes from: local (set
@@ -42,7 +61,7 @@ func userFrom(u service.InstanceUser) User {
 	return User{
 		ID: u.ID, Subject: u.Subject, Email: u.Email, Name: u.DisplayName, Source: u.Source, InstanceAdmin: u.InstanceAdmin,
 		Disabled: u.Disabled(), DisabledAt: u.DisabledAt, DisabledBy: u.DisabledBy, TwoFactor: u.TOTPOn(),
-		CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Roles: roles,
+		CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Roles: roles, ProjectRoles: ProjectRolesOf(u.Projects),
 	}
 }
 
@@ -212,6 +231,41 @@ func (d Direct) Ungrant(ctx context.Context, subject, org string) error {
 		return err
 	}
 	return d.Svc.RemoveMembership(ctx, d.Scope, u.ID, o.ID)
+}
+
+// projectScope binds an instance admin to the org of a project, for the
+// roles in it.
+func (d Direct) projectScope(ctx context.Context, subject, org, project string) (sc domain.Scope, u *domain.User, p *domain.Project, err error) {
+	sc, o, err := d.orgScope(ctx, org)
+	if err != nil {
+		return sc, nil, nil, err
+	}
+	if p, err = d.Svc.ProjectBySlug(ctx, o.ID, project); err != nil {
+		return sc, nil, nil, err
+	}
+	u, err = d.Svc.UserBySubject(ctx, subject)
+	return sc, u, p, err
+}
+
+// GrantProject gives an account a role in one project, or changes it.
+func (d Direct) GrantProject(ctx context.Context, subject, org, project string, role domain.Role) (*User, error) {
+	sc, u, p, err := d.projectScope(ctx, subject, org, project)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.Svc.SetProjectRole(ctx, sc, u.ID, p.ID, role); err != nil {
+		return nil, err
+	}
+	return d.GetUser(ctx, u.Subject)
+}
+
+// UngrantProject ends an account's role in one project; one in the org stays.
+func (d Direct) UngrantProject(ctx context.Context, subject, org, project string) error {
+	sc, u, p, err := d.projectScope(ctx, subject, org, project)
+	if err != nil {
+		return err
+	}
+	return d.Svc.RemoveProjectRole(ctx, sc, u.ID, p.ID)
 }
 
 // requireAdmin refuses a caller that is not an instance admin before any

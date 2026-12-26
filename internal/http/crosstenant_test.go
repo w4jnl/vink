@@ -134,6 +134,26 @@ func TestCrossTenantIsolation(t *testing.T) {
 	}
 	rootCookie, rootCSRF := rootRec.Result().Cookies()[0], rootP.CSRF()
 
+	// a guest is admin of one project of alpha and has no role in the org
+	alpha, _ := svc.OrgBySlug(ctx, "alpha")
+	side, err := svc.CreateProject(ctx, admin, alpha.ID, "side", "Side", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, _ := svc.CreateLocalUser(ctx, admin, "guest", "", "", "correct horse", false)
+	if err := svc.SetProjectRole(ctx, domain.Scope{OrgID: alpha.ID, Role: domain.RoleAdmin, Actor: "seed"}, guest.ID, side.ID, domain.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	guestRec := httptest.NewRecorder()
+	guestP, err := authn.Login(guestRec, httptest.NewRequest("POST", "/login", nil), "guest", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asGuest := func(r *http.Request) {
+		r.AddCookie(guestRec.Result().Cookies()[0])
+		r.Header.Set(auth.CSRFHeader, guestP.CSRF())
+	}
+
 	// every route with a path parameter, filled with tenant A's ids
 	fill := func(path string) string {
 		r := strings.NewReplacer("{slug}", a.monitor, "{id}", "")
@@ -175,6 +195,7 @@ func TestCrossTenantIsolation(t *testing.T) {
 		{"org ro key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+b.orgRO) }, func(p string) string { return "/api/v1" + p }, true, true, false},
 		{"session", func(r *http.Request) { r.AddCookie(b.cookie); r.Header.Set(auth.CSRFHeader, b.csrf) }, func(p string) string { return "/api/v1/orgs/beta/projects/prod" + p }, false, false, false},
 		{"session via A's org path", func(r *http.Request) { r.AddCookie(b.cookie); r.Header.Set(auth.CSRFHeader, b.csrf) }, func(p string) string { return "/api/v1/orgs/alpha/projects/prod" + p }, false, false, false},
+		{"project admin beside, via A's org path", asGuest, func(p string) string { return "/api/v1/orgs/alpha/projects/prod" + p }, false, false, false},
 		{"admin key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+adminRW) }, func(p string) string { return "/api/v1" + p }, false, false, true},
 		{"admin key via A's project path", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+adminRW) }, func(p string) string { return "/api/v1/orgs/alpha/projects/prod" + p }, false, false, true},
 	}
@@ -245,6 +266,25 @@ func TestCrossTenantIsolation(t *testing.T) {
 				}
 			})
 		}
+	}
+	// the guest's project answers, and the org's own routes do not exist for them
+	guestGets := func(method, path string) int {
+		req := httptest.NewRequest(method, "/api/v1/orgs/alpha"+path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		asGuest(req)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := guestGets("GET", "/projects/side/monitors"); code != 200 {
+		t.Fatalf("the guest's own project: %d", code)
+	}
+	for _, route := range append(append([]string{}, spec.OrgRoutes...), spec.OrgReadRoutes...) {
+		method, path, _ := strings.Cut(route, " ")
+		if code := guestGets(method, fill(path)); code != 404 {
+			t.Errorf("guest on org route %s: %d", route, code)
+		}
+		checked++
 	}
 	if checked < 100 {
 		t.Fatalf("only %d cross-tenant checks ran", checked)

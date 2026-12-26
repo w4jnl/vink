@@ -10,14 +10,15 @@ import (
 )
 
 const createInvite = `-- name: CreateInvite :one
-INSERT INTO invites (id, org_id, role, note, token_hash, created_by, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, org_id, role, note, token_hash, created_by, created_at, expires_at, used_at, used_by, revoked_at
+INSERT INTO invites (id, org_id, project_id, role, note, token_hash, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, org_id, role, note, token_hash, created_by, created_at, expires_at, used_at, used_by, revoked_at, project_id
 `
 
 type CreateInviteParams struct {
 	ID        string
 	OrgID     string
+	ProjectID *string
 	Role      string
 	Note      string
 	TokenHash string
@@ -31,6 +32,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 	row := q.db.QueryRowContext(ctx, createInvite,
 		arg.ID,
 		arg.OrgID,
+		arg.ProjectID,
 		arg.Role,
 		arg.Note,
 		arg.TokenHash,
@@ -51,6 +53,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -74,7 +77,7 @@ func (q *Queries) DeleteInvite(ctx context.Context, arg DeleteInviteParams) (int
 }
 
 const getInvite = `-- name: GetInvite :one
-SELECT id, org_id, role, note, token_hash, created_by, created_at, expires_at, used_at, used_by, revoked_at FROM invites WHERE org_id = ? AND id = ?
+SELECT id, org_id, role, note, token_hash, created_by, created_at, expires_at, used_at, used_by, revoked_at, project_id FROM invites WHERE org_id = ? AND id = ?
 `
 
 type GetInviteParams struct {
@@ -98,13 +101,14 @@ func (q *Queries) GetInvite(ctx context.Context, arg GetInviteParams) (Invite, e
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getInviteByHash = `-- name: GetInviteByHash :one
-SELECT i.id, i.org_id, i.role, i.note, i.token_hash, i.created_by, i.created_at, i.expires_at, i.used_at, i.used_by, i.revoked_at, o.slug AS org_slug, o.name AS org_name, u.subject AS created_by_subject, u.display_name AS created_by_name
-FROM invites i JOIN orgs o ON o.id = i.org_id LEFT JOIN users u ON u.id = i.created_by
+SELECT i.id, i.org_id, i.role, i.note, i.token_hash, i.created_by, i.created_at, i.expires_at, i.used_at, i.used_by, i.revoked_at, i.project_id, o.slug AS org_slug, o.name AS org_name, p.slug AS project_slug, u.subject AS created_by_subject, u.display_name AS created_by_name
+FROM invites i JOIN orgs o ON o.id = i.org_id LEFT JOIN projects p ON p.id = i.project_id LEFT JOIN users u ON u.id = i.created_by
 WHERE i.token_hash = ?
 `
 
@@ -120,8 +124,10 @@ type GetInviteByHashRow struct {
 	UsedAt           *int64
 	UsedBy           *string
 	RevokedAt        *int64
+	ProjectID        *string
 	OrgSlug          string
 	OrgName          string
+	ProjectSlug      *string
 	CreatedBySubject *string
 	CreatedByName    *string
 }
@@ -142,8 +148,10 @@ func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash string) (GetInv
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.ProjectID,
 		&i.OrgSlug,
 		&i.OrgName,
+		&i.ProjectSlug,
 		&i.CreatedBySubject,
 		&i.CreatedByName,
 	)
@@ -151,8 +159,8 @@ func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash string) (GetInv
 }
 
 const listInvitesForOrg = `-- name: ListInvitesForOrg :many
-SELECT i.id, i.org_id, i.role, i.note, i.token_hash, i.created_by, i.created_at, i.expires_at, i.used_at, i.used_by, i.revoked_at, u.subject AS created_by_subject, u.display_name AS created_by_name, j.subject AS used_by_subject
-FROM invites i LEFT JOIN users u ON u.id = i.created_by LEFT JOIN users j ON j.id = i.used_by
+SELECT i.id, i.org_id, i.role, i.note, i.token_hash, i.created_by, i.created_at, i.expires_at, i.used_at, i.used_by, i.revoked_at, i.project_id, p.slug AS project_slug, u.subject AS created_by_subject, u.display_name AS created_by_name, j.subject AS used_by_subject
+FROM invites i LEFT JOIN projects p ON p.id = i.project_id LEFT JOIN users u ON u.id = i.created_by LEFT JOIN users j ON j.id = i.used_by
 WHERE i.org_id = ?
 ORDER BY i.created_at DESC
 `
@@ -169,6 +177,8 @@ type ListInvitesForOrgRow struct {
 	UsedAt           *int64
 	UsedBy           *string
 	RevokedAt        *int64
+	ProjectID        *string
+	ProjectSlug      *string
 	CreatedBySubject *string
 	CreatedByName    *string
 	UsedBySubject    *string
@@ -196,6 +206,8 @@ func (q *Queries) ListInvitesForOrg(ctx context.Context, orgID string) ([]ListIn
 			&i.UsedAt,
 			&i.UsedBy,
 			&i.RevokedAt,
+			&i.ProjectID,
+			&i.ProjectSlug,
 			&i.CreatedBySubject,
 			&i.CreatedByName,
 			&i.UsedBySubject,

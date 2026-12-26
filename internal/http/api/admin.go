@@ -32,6 +32,8 @@ func (a *API) mountAdmin(mux *http.ServeMux) {
 	a.registerAdmin(mux, "POST", "/users/{user}/reset-link", a.adminResetLink)
 	a.registerAdmin(mux, "PUT", "/users/{user}/orgs/{org}", a.adminGrant)
 	a.registerAdmin(mux, "DELETE", "/users/{user}/orgs/{org}", a.adminUngrant)
+	a.registerAdmin(mux, "PUT", "/users/{user}/orgs/{org}/projects/{project}", a.adminGrantProject)
+	a.registerAdmin(mux, "DELETE", "/users/{user}/orgs/{org}/projects/{project}", a.adminUngrantProject)
 	a.registerAdmin(mux, "GET", "/keys", a.listAdminKeys)
 	a.registerAdmin(mux, "DELETE", "/keys/{id}", a.revokeAdminKey)
 	// reads across every org, as the org-level ones in wide.go
@@ -256,6 +258,27 @@ func (a *API) adminGrant(w http.ResponseWriter, r *http.Request) error {
 
 func (a *API) adminUngrant(w http.ResponseWriter, r *http.Request) error {
 	if err := a.direct(r).Ungrant(r.Context(), r.PathValue("user"), r.PathValue("org")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) adminGrantProject(w http.ResponseWriter, r *http.Request) error {
+	var in adminapi.RoleSet
+	if err := decodeJSON(r, &in); err != nil {
+		return err
+	}
+	u, err := a.direct(r).GrantProject(r.Context(), r.PathValue("user"), r.PathValue("org"), r.PathValue("project"), in.Role)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, u)
+	return nil
+}
+
+func (a *API) adminUngrantProject(w http.ResponseWriter, r *http.Request) error {
+	if err := a.direct(r).UngrantProject(r.Context(), r.PathValue("user"), r.PathValue("org"), r.PathValue("project")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

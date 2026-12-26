@@ -158,7 +158,9 @@ func (s *Service) UpdateOrg(ctx context.Context, sc domain.Scope, orgID, name st
 type InstanceUser struct {
 	domain.User
 	Memberships []domain.Membership
-	LastSeenAt  *time.Time
+	// Projects are the roles in single projects, beside the orgs'.
+	Projects   []domain.ProjectMembership
+	LastSeenAt *time.Time
 }
 
 // ListInstanceUsers lists everyone with their roles. Instance admins only.
@@ -178,9 +180,17 @@ func (s *Service) ListInstanceUsers(ctx context.Context, sc domain.Scope) ([]Ins
 	for _, m := range members {
 		byUser[m.UserID] = append(byUser[m.UserID], domain.Membership{UserID: m.UserID, OrgID: m.OrgID, OrgSlug: m.OrgSlug, OrgName: m.OrgName, Role: domain.Role(m.Role), Source: m.Source})
 	}
+	projectRows, err := s.db.Read().ListAllProjectMemberships(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projects := map[string][]domain.ProjectMembership{}
+	for _, r := range projectRows {
+		projects[r.UserID] = append(projects[r.UserID], projectMembershipFromRow(db.ListProjectMembershipsForUserRow(r)))
+	}
 	out := make([]InstanceUser, 0, len(rows))
 	for _, r := range rows {
-		u := InstanceUser{User: *userFromRow(db.User{ID: r.ID, Subject: r.Subject, Email: r.Email, DisplayName: r.DisplayName, PasswordHash: r.PasswordHash, IsInstanceAdmin: r.IsInstanceAdmin, CreatedAt: r.CreatedAt, Source: r.Source, DisabledAt: r.DisabledAt, DisabledBy: r.DisabledBy, TotpSecret: r.TotpSecret, TotpEnabledAt: r.TotpEnabledAt, TotpLastStep: r.TotpLastStep, PasswordChangedAt: r.PasswordChangedAt}), Memberships: byUser[r.ID]}
+		u := InstanceUser{User: *userFromRow(db.User{ID: r.ID, Subject: r.Subject, Email: r.Email, DisplayName: r.DisplayName, PasswordHash: r.PasswordHash, IsInstanceAdmin: r.IsInstanceAdmin, CreatedAt: r.CreatedAt, Source: r.Source, DisabledAt: r.DisabledAt, DisabledBy: r.DisabledBy, TotpSecret: r.TotpSecret, TotpEnabledAt: r.TotpEnabledAt, TotpLastStep: r.TotpLastStep, PasswordChangedAt: r.PasswordChangedAt}), Memberships: byUser[r.ID], Projects: projects[r.ID]}
 		if ms, ok := r.LastSeenAt.(int64); ok {
 			t := domain.FromMillis(ms)
 			u.LastSeenAt = &t

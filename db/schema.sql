@@ -260,7 +260,7 @@ CREATE TABLE invites (
   used_at INTEGER,
   used_by TEXT,
   revoked_at INTEGER
-);
+, project_id TEXT REFERENCES projects(id) ON DELETE CASCADE);
 CREATE INDEX invites_org ON invites(org_id, created_at DESC);
 CREATE TABLE reset_tokens (
   id TEXT PRIMARY KEY,
@@ -348,6 +348,15 @@ CREATE INDEX org_route_channels_channel ON org_route_channels(channel_id);
 CREATE INDEX org_route_channels_org ON org_route_channels(org_id);
 CREATE INDEX deliveries_channel_sent ON deliveries(channel_id, delivered_at);
 CREATE INDEX deliveries_channel_failed ON deliveries(channel_id, failed_at);
+CREATE TABLE project_memberships (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
+  source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'header', 'oidc')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
+CREATE INDEX project_memberships_project ON project_memberships(project_id);
 -- Dbmate schema migrations
 INSERT INTO "schema_migrations" (version) VALUES
   ('20260927000000'),
@@ -361,4 +370,5 @@ INSERT INTO "schema_migrations" (version) VALUES
   ('20261007000000'),
   ('20261009000000'),
   ('20261209000000'),
-  ('20261226000000');
+  ('20261226000000'),
+  ('20261227000000');

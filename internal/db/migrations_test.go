@@ -52,8 +52,8 @@ func TestMigrateAppliesOnceAndIsIdempotent(t *testing.T) {
 	if err := d.Reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 27 {
-		t.Errorf("expected 27 tables, got %d", n)
+	if n != 28 {
+		t.Errorf("expected 28 tables, got %d", n)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestRollbackAndDump(t *testing.T) {
 		t.Errorf("dump missing the org channels and routes migration:\n%s", s)
 	}
 	// rolling back walks the migrations newest first, down to nothing
-	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000", "20261005000000", "20261004000000", "20261003000000", "20261002000000", "20261001000000", "20260930000000", "20260927000000"} {
+	for _, want := range []string{"20261227000000", "20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000", "20261005000000", "20261004000000", "20261003000000", "20261002000000", "20261001000000", "20260930000000", "20260927000000"} {
 		v, err := Rollback(ctx, d.Writer, quiet())
 		if err != nil {
 			t.Fatal(err)
@@ -149,7 +149,7 @@ func TestOrgStatusPagesMigration(t *testing.T) {
 	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000"} {
+	for _, want := range []string{"20261227000000", "20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -176,7 +176,7 @@ func TestOrgStatusPagesMigration(t *testing.T) {
 	if _, err := d.Writer.ExecContext(ctx, `INSERT INTO status_pages (id, org_id, project_id, slug, title, group_by, created_at, updated_at) VALUES ('bad', 'o', 'p', 'bad', 'Bad', 'project', 0, 0)`); err == nil {
 		t.Error("a project page grouped by project must be refused")
 	}
-	for range 5 {
+	for range 6 {
 		if _, err := Rollback(ctx, d.Writer, quiet()); err != nil {
 			t.Fatal(err)
 		}
@@ -196,7 +196,7 @@ func TestOrgChannelsRoutesMigration(t *testing.T) {
 	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000"} {
+	for _, want := range []string{"20261227000000", "20261226000000", "20261209000000", "20261009000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -232,7 +232,7 @@ func TestOrgChannelsRoutesMigration(t *testing.T) {
 	}
 	exec(`INSERT INTO org_routes (id, org_id, projects, created_at, updated_at) VALUES ('or', 'o', '["p"]', 0, 0)`)
 	exec(`INSERT INTO org_route_channels (route_id, channel_id, org_id) VALUES ('or', 'oc', 'o')`)
-	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000"} {
+	for _, want := range []string{"20261227000000", "20261226000000", "20261209000000", "20261009000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -346,8 +346,10 @@ func TestChannelHealthMigration(t *testing.T) {
 	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != "20261226000000" {
-		t.Fatalf("rollback: %s %v", v, err)
+	for _, want := range []string{"20261227000000", "20261226000000"} {
+		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
+			t.Fatalf("rollback: %s %v, want %s", v, err, want)
+		}
 	}
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -376,5 +378,32 @@ func TestChannelHealthMigration(t *testing.T) {
 	}
 	if want := `away=dial tcp: no such host|reply=webhook returned 503: see "http://x": bad`; got != want {
 		t.Fatalf("deliveries: %s, want %s", got, want)
+	}
+}
+
+// TestProjectMembershipsMigration: rolling back deletes invites into one
+// project, which would otherwise open the whole org.
+func TestProjectMembershipsMigration(t *testing.T) {
+	d := openTemp(t)
+	ctx := context.Background()
+	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO orgs (id, slug, name, created_at) VALUES ('o', 'o', 'O', 0)`,
+		`INSERT INTO projects (id, org_id, slug, name, ping_key, created_at) VALUES ('p', 'o', 'p', 'P', 'k', 0)`,
+		`INSERT INTO invites (id, org_id, project_id, role, token_hash, created_at, expires_at) VALUES ('one', 'o', 'p', 'viewer', 'h1', 0, 0)`,
+		`INSERT INTO invites (id, org_id, role, token_hash, created_at, expires_at) VALUES ('all', 'o', 'viewer', 'h2', 0, 0)`,
+	} {
+		if _, err := d.Writer.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != "20261227000000" {
+		t.Fatalf("rollback: %s %v", v, err)
+	}
+	var left string
+	if err := d.Reader.QueryRowContext(ctx, `SELECT group_concat(id) FROM invites`).Scan(&left); err != nil || left != "all" {
+		t.Fatalf("invites after the rollback: %q %v", left, err)
 	}
 }

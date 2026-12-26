@@ -201,11 +201,16 @@ type SMTP struct {
 	TLS string `toml:"tls"`
 }
 
-// Default returns the built-in defaults from the design document.
 // DefaultGroupPattern maps groups named vink:<org>:<role> to that role in
-// that org, for the proxy and OIDC alike.
-const DefaultGroupPattern = `^vink:(?P<org>[a-z0-9-]+):(?P<role>owner|admin|member|viewer)$`
+// that org, and vink:<org>/<project>:<role> to that role in one project,
+// for the proxy and OIDC alike. The project group is optional in a pattern.
+const DefaultGroupPattern = `^vink:(?P<org>[a-z0-9-]+)(?:/(?P<project>[a-z0-9-]+))?:(?P<role>owner|admin|member|viewer)$`
 
+// oldGroupPattern was the default through 0.6.0. vink.toml.example spells it
+// out, so a config copied from there means "the default".
+const oldGroupPattern = `^vink:(?P<org>[a-z0-9-]+):(?P<role>owner|admin|member|viewer)$`
+
+// Default returns the built-in defaults from the design document.
 func Default() *Config {
 	return &Config{
 		Server: Server{Listen: ":8080", BaseURL: "http://localhost:8080"},
@@ -281,6 +286,11 @@ func LoadWith(path string, lookup func(string) (string, bool)) (*Config, error) 
 	}
 	if err := resolveEnvRefs(reflect.ValueOf(cfg).Elem(), lookup); err != nil {
 		return nil, err
+	}
+	for _, p := range []*string{&cfg.Auth.Proxy.GroupPattern, &cfg.Auth.OIDC.GroupPattern} {
+		if *p == oldGroupPattern {
+			*p = DefaultGroupPattern
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -505,10 +515,19 @@ func (c *Config) Warnings() []string {
 			out = append(out, name+".roles is vink, so "+name+"."+strings.Join(ignored, " and ")+" give no roles")
 		}
 	}
+	projectOwner := func(name string, groupMap map[string]string) {
+		for group, target := range groupMap {
+			if where, role, _ := strings.Cut(target, ":"); strings.Contains(where, "/") && role == "owner" {
+				out = append(out, fmt.Sprintf("%s.group_map: %q gives nothing: owner is a role in the whole org, not in one project", name, group))
+			}
+		}
+	}
 	if c.Auth.Proxy.Enabled {
+		projectOwner("auth.proxy", c.Auth.Proxy.GroupMap)
 		vinkMode("auth.proxy", c.Auth.Proxy.Roles, c.Auth.Proxy.DefaultOrg, c.Auth.Proxy.InstanceAdminGroup, c.Auth.Proxy.GroupMap)
 	}
 	if c.Auth.OIDC.Enabled {
+		projectOwner("auth.oidc", c.Auth.OIDC.GroupMap)
 		vinkMode("auth.oidc", c.Auth.OIDC.Roles, c.Auth.OIDC.DefaultOrg, c.Auth.OIDC.InstanceAdminGroup, c.Auth.OIDC.GroupMap)
 	}
 	if c.Auth.Proxy.Enabled && c.Auth.OIDC.Enabled && c.Auth.Proxy.Roles != c.Auth.OIDC.Roles {

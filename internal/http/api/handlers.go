@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/w4jnl/vink/internal/adminapi"
 	"github.com/w4jnl/vink/internal/apply"
 	"github.com/w4jnl/vink/internal/auth"
 	"github.com/w4jnl/vink/internal/domain"
@@ -26,6 +27,8 @@ type meOut struct {
 	Project     *meProject          `json:"project,omitempty"`
 	Role        domain.Role         `json:"role,omitempty"`
 	Memberships []domain.Membership `json:"memberships,omitempty"`
+	// ProjectRoles are roles in single projects, beside the memberships.
+	ProjectRoles []adminapi.ProjectRole `json:"project_roles,omitempty"`
 }
 
 type meUser struct {
@@ -67,6 +70,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) error {
 		out.Kind = "user"
 		out.User = &meUser{Subject: p.User.Subject, Email: p.User.Email, Name: p.User.DisplayName, InstanceAdmin: p.InstanceAdmin}
 		out.Memberships = p.Memberships
+		out.ProjectRoles = adminapi.ProjectRolesOf(p.Projects)
 	} else {
 		out.Kind = "key"
 		out.Key = &meKey{Prefix: strings.TrimPrefix(sc.Actor, "key:"), Access: sc.KeyAccess, Name: sc.KeyName}

@@ -531,6 +531,9 @@ func (h *Web) usersTab(c *reqCtx, status int, panel *userPanel) error {
 		for _, m := range u.Memberships {
 			roles = append(roles, m.OrgSlug+" "+string(m.Role))
 		}
+		for _, m := range u.Projects {
+			roles = append(roles, m.OrgSlug+"/"+m.ProjectSlug+" "+string(m.Role))
+		}
 		flag := ui.HTML("")
 		switch {
 		case u.Disabled():
@@ -559,6 +562,9 @@ func (h *Web) userPanelFor(c *reqCtx, id string, link *noteData) (*userPanel, er
 		var roles []string
 		for _, m := range u.Memberships {
 			roles = append(roles, m.OrgSlug+" "+string(m.Role))
+		}
+		for _, m := range u.Projects {
+			roles = append(roles, m.OrgSlug+"/"+m.ProjectSlug+" "+string(m.Role))
 		}
 		sub := u.Subject + " · " + u.Source + " account"
 		if len(roles) > 0 {

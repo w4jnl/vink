@@ -19,6 +19,8 @@ type Querier interface {
 	// tenancy: root (a provider switched to roles set in vink: its group-derived
 	// roles become ordinary ones, once)
 	ConvertMembershipsSource(ctx context.Context, source string) (int64, error)
+	// tenancy: root (a provider switched to roles set in vink)
+	ConvertProjectMembershipsSource(ctx context.Context, source string) (int64, error)
 	CountActiveInstanceAdmins(ctx context.Context) (int64, error)
 	// tenancy: org
 	CountAgents(ctx context.Context, orgID string) (int64, error)
@@ -30,6 +32,8 @@ type Querier interface {
 	// tenancy: root (roles set in vink held by a provider's users, which keep
 	// overriding groups after a switch back to groups)
 	CountLocalMembershipsOfSource(ctx context.Context, source string) (int64, error)
+	// tenancy: root (roles set in vink held by a provider's users)
+	CountLocalProjectMembershipsOfSource(ctx context.Context, source string) (int64, error)
 	CountMonitorsByState(ctx context.Context, projectID string) ([]CountMonitorsByStateRow, error)
 	// tenancy: org (quota check)
 	CountMonitorsInOrg(ctx context.Context, orgID string) (int64, error)
@@ -103,6 +107,9 @@ type Querier interface {
 	DeleteOrphanRoutes(ctx context.Context, projectID string) (int64, error)
 	DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessionsParams) (int64, error)
 	DeleteProject(ctx context.Context, arg DeleteProjectParams) (int64, error)
+	DeleteProjectMembership(ctx context.Context, arg DeleteProjectMembershipParams) (int64, error)
+	// tenancy: root (one user's roles from one provider, before they are written again)
+	DeleteProjectMembershipsBySource(ctx context.Context, arg DeleteProjectMembershipsBySourceParams) error
 	// tenancy: root (follows the user)
 	DeleteRecoveryCodes(ctx context.Context, userID string) error
 	DeleteRoute(ctx context.Context, arg DeleteRouteParams) (int64, error)
@@ -157,6 +164,7 @@ type Querier interface {
 	// tenancy: root (ping ingress resolves the project from the key)
 	GetProjectByPingKey(ctx context.Context, arg GetProjectByPingKeyParams) (Project, error)
 	GetProjectBySlug(ctx context.Context, arg GetProjectBySlugParams) (Project, error)
+	GetProjectMembership(ctx context.Context, arg GetProjectMembershipParams) (ProjectMembership, error)
 	// tenancy: root (the link's token establishes the user)
 	GetResetTokenByHash(ctx context.Context, tokenHash string) (GetResetTokenByHashRow, error)
 	GetRoute(ctx context.Context, arg GetRouteParams) (Route, error)
@@ -205,6 +213,8 @@ type Querier interface {
 	ListAgentsSeenBefore(ctx context.Context, lastSeenAt *int64) ([]Agent, error)
 	// tenancy: root (instance admin: every user's roles)
 	ListAllMemberships(ctx context.Context) ([]ListAllMembershipsRow, error)
+	// tenancy: root (instance admin: every user's roles)
+	ListAllProjectMemberships(ctx context.Context) ([]ListAllProjectMembershipsRow, error)
 	// tenancy: root (instance admin)
 	ListAllProjects(ctx context.Context) ([]ListAllProjectsRow, error)
 	// tenancy: root (the service scopes by org_id and project_id below)
@@ -266,8 +276,12 @@ type Querier interface {
 	ListOrgs(ctx context.Context) ([]Org, error)
 	ListProjectEvents(ctx context.Context, arg ListProjectEventsParams) ([]ListProjectEventsRow, error)
 	ListProjectEventsSince(ctx context.Context, arg ListProjectEventsSinceParams) ([]Event, error)
+	// tenancy: org
+	ListProjectMembersForOrg(ctx context.Context, orgID string) ([]ListProjectMembersForOrgRow, error)
+	// tenancy: root (the user's own roles are the scope)
+	ListProjectMembershipsForUser(ctx context.Context, userID string) ([]ListProjectMembershipsForUserRow, error)
 	ListProjects(ctx context.Context, orgID string) ([]Project, error)
-	// tenancy: root (the user's memberships are the scope)
+	// tenancy: root (the user's memberships are the scope: the org's role, the project's, or both)
 	ListProjectsForUser(ctx context.Context, userID string) ([]ListProjectsForUserRow, error)
 	ListRecentDeliveries(ctx context.Context, arg ListRecentDeliveriesParams) ([]ListRecentDeliveriesRow, error)
 	ListRecoveryCodes(ctx context.Context, userID string) ([]ListRecoveryCodesRow, error)
@@ -362,8 +376,13 @@ type Querier interface {
 	// updates a row of the same source, never a role set in vink or one from
 	// the other provider
 	UpsertDerivedMembership(ctx context.Context, arg UpsertDerivedMembershipParams) error
+	// a role from a provider's groups: it only ever updates a row of the same
+	// source, never a role set in vink or one from the other provider
+	UpsertDerivedProjectMembership(ctx context.Context, arg UpsertDerivedProjectMembershipParams) error
 	// a role set in vink: it replaces whatever the user had in the org
 	UpsertLocalMembership(ctx context.Context, arg UpsertLocalMembershipParams) error
+	// a role set in vink: it replaces whatever the user had in the project
+	UpsertLocalProjectMembership(ctx context.Context, arg UpsertLocalProjectMembershipParams) error
 	// tenancy: root (the link's token establishes the org; the row must still be open)
 	UseInvite(ctx context.Context, arg UseInviteParams) (int64, error)
 	UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error)

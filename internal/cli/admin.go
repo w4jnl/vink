@@ -134,6 +134,16 @@ func (a AdminClient) Ungrant(ctx context.Context, subject, org string) error {
 	return a.C.Do(ctx, "DELETE", "/admin/users/"+esc(subject)+"/orgs/"+esc(org), nil, nil)
 }
 
+// GrantProject gives a role in one project.
+func (a AdminClient) GrantProject(ctx context.Context, subject, org, project string, role domain.Role) (*adminapi.User, error) {
+	return one[adminapi.User](ctx, a.C, "PUT", "/admin/users/"+esc(subject)+"/orgs/"+esc(org)+"/projects/"+esc(project), adminapi.RoleSet{Role: role})
+}
+
+// UngrantProject removes a role in one project.
+func (a AdminClient) UngrantProject(ctx context.Context, subject, org, project string) error {
+	return a.C.Do(ctx, "DELETE", "/admin/users/"+esc(subject)+"/orgs/"+esc(org)+"/projects/"+esc(project), nil, nil)
+}
+
 // ListAdminKeys lists admin keys.
 func (a AdminClient) ListAdminKeys(ctx context.Context) ([]adminapi.AdminKey, error) {
 	return list[adminapi.AdminKey](ctx, a.C, "/admin/keys")
