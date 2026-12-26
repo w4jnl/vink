@@ -226,7 +226,7 @@
      The switcher and the user button are <details> popovers: `menu` / `userMenu` are their panels (Menu()), `open`: 'switcher' | 'user'. */
   function TopBar(p) {
     p = p || {}; var org = esc(p.org || 'w4j'), proj = esc(p.project || 'homelab'), cur = p.section || 'monitors', base = '/o/' + org + '/p/' + proj, h = p.hrefs || {};
-    var n = p.incidents || 0, user = p.user || 'j';
+    var n = p.incidents || 0, f = p.failing || 0, user = p.user || 'j';
     var link = function (id, label, href, extra) {
       return '<a class="vk-top__link" href="' + esc(h[id] || href) + '"' + (cur === id ? ' aria-current="page"' : '') + '>' + label + (extra || '') + '</a>';
     };
@@ -235,7 +235,7 @@
       '<summary class="vk-top__crumb" title="Switch project">' + org + ' / <b>' + proj + '</b><i class="vk-caret" aria-hidden="true"></i></summary>' + (p.menu || '') + '</details>' +
       '<nav class="vk-top__nav" aria-label="Project">' + link('monitors', 'Monitors', base) +
       link('incidents', 'Incidents', base + '/incidents', n ? '<span class="vk-top__count" title="' + n + ' open">' + glyph('down') + n + '</span>' : '') +
-      link('settings', 'Settings', base + '/settings/channels') + '</nav>' +
+      link('settings', 'Settings', base + '/settings/channels', f ? '<span class="vk-top__count" title="' + f + (f === 1 ? ' channel is' : ' channels are') + ' failing">' + glyph('down') + f + '</span>' : '') + '</nav>' +
       '<input class="vk-input vk-top__search" type="search" placeholder="Search monitors  /" aria-label="Search monitors">' +
       '<details class="vk-popover vk-popover--end"' + (p.open === 'user' ? ' open' : '') + '><summary class="vk-top__user" title="' + esc(user) + '">' + esc(user.charAt(0).toUpperCase()) + '</summary>' + (p.userMenu || '') + '</details></header>';
   }
