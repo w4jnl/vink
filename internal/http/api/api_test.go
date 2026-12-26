@@ -906,6 +906,9 @@ func TestChannelsRoutesKeysPingKey(t *testing.T) {
 	if cfg["token"] != "***" || cfg["topic"] != "vink" || !ch.Enabled {
 		t.Fatalf("redaction: %+v", cfg)
 	}
+	if !strings.Contains(string(r.body), `"delivery":{"state":"ok","given_up":0,"waiting":0}`) {
+		t.Fatalf("delivery: %s", r.body)
+	}
 	// first channel got a default route
 	r = e.key(e.rw, "GET", "/routes", nil)
 	var routes page[RouteOut]

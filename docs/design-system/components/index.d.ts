@@ -37,7 +37,7 @@ export declare function Code(props: { text: string; copy?: boolean; copyLabel?: 
 /** Inline add/edit form on surface. `body`/`actions` are trusted HTML. */
 export declare function Panel(props: { title?: string; note?: string; body?: string; actions?: string; id?: string }): string;
 /** Signed-in header: mark, the project switcher, then Monitors / Incidents / Settings in a nav, search, user. Wraps into two rows under 640px. */
-export declare function TopBar(props: { org?: string; project?: string; section?: 'monitors' | 'incidents' | 'settings' | 'none' | 'org'; incidents?: number; user?: string;
+export declare function TopBar(props: { org?: string; project?: string; section?: 'monitors' | 'incidents' | 'settings' | 'none' | 'org'; incidents?: number; failing?: number; user?: string;
   hrefs?: Partial<Record<'home' | 'monitors' | 'incidents' | 'settings', string>>; menu?: string; userMenu?: string; open?: 'switcher' | 'user' }): string;
 /** Popover panel for the switcher and user menus. `meta` is trusted HTML. */
 export declare function Menu(props: { filter?: string; groups: Array<{ label?: string; role?: string; actions?: Array<{ label: string; href?: string }>; items: Array<{ label: string; href?: string; current?: boolean; meta?: string; quiet?: boolean }> }> }): string;

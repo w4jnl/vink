@@ -17,7 +17,7 @@ func (s *Service) channelFromRow(r db.Channel) (*domain.Channel, error) {
 	}
 	return &domain.Channel{
 		ID: r.ID, ProjectID: strp(r.ProjectID), OrgID: r.OrgID, Name: r.Name, Kind: domain.ChannelKind(r.Kind), Config: cfg, Enabled: r.Enabled,
-		CreatedAt: domain.FromMillis(r.CreatedAt), UpdatedAt: domain.FromMillis(r.UpdatedAt),
+		CreatedAt: domain.FromMillis(r.CreatedAt), UpdatedAt: domain.FromMillis(r.UpdatedAt), TestedOKAt: domain.FromMillisPtr(r.TestedOkAt),
 	}, nil
 }
 

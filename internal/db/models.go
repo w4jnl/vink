@@ -73,15 +73,16 @@ type Body struct {
 }
 
 type Channel struct {
-	ID        string
-	ProjectID *string
-	OrgID     string
-	Name      string
-	Kind      string
-	Config    string
-	Enabled   bool
-	CreatedAt int64
-	UpdatedAt int64
+	ID         string
+	ProjectID  *string
+	OrgID      string
+	Name       string
+	Kind       string
+	Config     string
+	Enabled    bool
+	CreatedAt  int64
+	UpdatedAt  int64
+	TestedOkAt *int64
 }
 
 type Delivery struct {

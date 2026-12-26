@@ -832,6 +832,15 @@
    "user": "jaro"
   }
  },
+{
+  "name": "topbar-failing",
+  "component": "TopBar",
+  "props": {
+   "section": "settings",
+   "incidents": 2,
+   "failing": 1
+  }
+ },
  {
   "name": "topbar-defaults",
   "component": "TopBar",

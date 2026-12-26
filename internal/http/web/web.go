@@ -395,9 +395,11 @@ type base struct {
 	ProjectPath   string
 	Section       string
 	OpenIncidents int
-	Query         string
-	FilterState   string
-	FilterTag     string
+	// FailingChannels counts the project's channels whose alerts are lost.
+	FailingChannels int
+	Query           string
+	FilterState     string
+	FilterTag       string
 	// LiveSearch is set where the monitor list is on the page, so the
 	// search filters it as you type; elsewhere Enter opens the list.
 	LiveSearch bool
@@ -427,6 +429,7 @@ func (h *Web) baseFor(c *reqCtx, title, section string) base {
 		if open, err := h.svc.ListIncidents(c.r.Context(), c.scope, true, 0, time.Time{}); err == nil {
 			b.OpenIncidents = len(open)
 		}
+		b.FailingChannels, _ = h.svc.FailingChannels(c.r.Context(), c.scope)
 	}
 	if c.principal != nil {
 		h.menus(c, &b)
@@ -465,11 +468,12 @@ func (h *Web) menus(c *reqCtx, b *base) {
 		switch {
 		case pick != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = pick.OrgSlug, pick.Slug, c.href("/o/"+pick.OrgSlug+"/p/"+pick.Slug)
-			// the section links lead to that project, so its open count shows
+			// the section links lead to that project, so its counts show
 			if sc, err := h.authn.UserScope(p, &pick.Project); err == nil {
 				if open, err := h.svc.ListIncidents(ctx, sc, true, 0, time.Time{}); err == nil {
 					b.OpenIncidents = len(open)
 				}
+				b.FailingChannels, _ = h.svc.FailingChannels(ctx, sc)
 			}
 		case c.org != nil:
 			b.OrgSlug, b.ProjectSlug, b.ProjectPath = c.org.Slug, "projects", c.href("/projects")

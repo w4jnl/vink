@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/domain"
@@ -206,7 +205,10 @@ func (s *Service) TestOrgChannel(ctx context.Context, sc domain.Scope, id string
 	if err != nil {
 		return err
 	}
-	return s.TestOrgChannelConfig(ctx, sc, ch.Kind, ch.Config)
+	if err := s.TestOrgChannelConfig(ctx, sc, ch.Kind, ch.Config); err != nil {
+		return err
+	}
+	return s.testedOK(ctx, ch)
 }
 
 // TestOrgChannelConfig sends a synthetic notification through an unsaved
@@ -236,20 +238,6 @@ func (s *Service) TestOrgChannelConfig(ctx context.Context, sc domain.Scope, kin
 	}
 	n.Links = s.links(&project, &n.Monitor, nil)
 	return s.notifier.Send(ctx, kind, cfg, n)
-}
-
-// LastSentForOrgChannel returns when a channel of the org last delivered,
-// for any of the org's projects, or nil.
-func (s *Service) LastSentForOrgChannel(ctx context.Context, sc domain.Scope, channelID string) (*time.Time, error) {
-	if err := requireOrgAdmin(sc); err != nil {
-		return nil, err
-	}
-	ms, err := s.db.Read().LastSentForOrgChannel(ctx, db.LastSentForOrgChannelParams{OrgID: sc.OrgID, ChannelID: channelID})
-	if err != nil || ms == 0 {
-		return nil, err
-	}
-	t := domain.FromMillis(ms)
-	return &t, nil
 }
 
 // OrgRouteCountForChannel says how many org routes send to a channel.

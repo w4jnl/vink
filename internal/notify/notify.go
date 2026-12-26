@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -250,13 +252,67 @@ func (r *Registry) Validate(kind domain.ChannelKind, cfg []byte) error {
 	return n.Validate(cfg)
 }
 
-// Send delivers n through the notifier for kind.
+// Send delivers n through the notifier for kind. The error is safe to log,
+// store and show: it names neither the address nor the secrets of cfg.
 func (r *Registry) Send(ctx context.Context, kind domain.ChannelKind, cfg []byte, n Notification) error {
 	nt, ok := r.notifiers[kind]
 	if !ok {
 		return fmt.Errorf("channel kind %q is not available in this build", kind)
 	}
-	return nt.Send(ctx, cfg, n)
+	return withoutSecrets(kind, cfg, nt.Send(ctx, cfg, n))
+}
+
+// withoutSecrets takes the request's address off an error (a webhook's can
+// be its secret) and masks the config's secret values where a server
+// repeated them.
+func withoutSecrets(kind domain.ChannelKind, cfg []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+	clean := err
+	if ue := (*url.Error)(nil); errors.As(err, &ue) {
+		clean = ue.Err
+	}
+	msg := clean.Error()
+	for _, s := range secretValues(kind, cfg) {
+		msg = strings.ReplaceAll(msg, s, "***")
+	}
+	if msg == clean.Error() {
+		return clean
+	}
+	return errors.New(msg)
+}
+
+// secretValues lists the secrets of a channel config, longest first. An
+// address counts with its path alone too.
+func secretValues(kind domain.ChannelKind, cfg []byte) []string {
+	var m map[string]any
+	if json.Unmarshal(cfg, &m) != nil {
+		return nil
+	}
+	var out []string
+	add := func(v any) {
+		s, _ := v.(string)
+		s = strings.TrimSpace(s)
+		if len(s) < 4 {
+			return // masking "1" would only garble the message
+		}
+		out = append(out, s)
+		if u, err := url.Parse(s); err == nil && u.Host != "" && len(u.RequestURI()) >= 4 {
+			out = append(out, u.RequestURI())
+		}
+	}
+	for _, f := range domain.ChannelSecretFields[kind] {
+		if h, ok := m[f].(map[string]any); ok {
+			for _, v := range h {
+				add(v)
+			}
+			continue
+		}
+		add(m[f])
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
 }
 
 // decodeConfig strictly decodes a channel config.

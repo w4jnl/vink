@@ -9,10 +9,26 @@ import (
 	"context"
 )
 
+const countFailingChannels = `-- name: CountFailingChannels :one
+SELECT COUNT(*) FROM channels c
+WHERE c.project_id = ? AND c.enabled = 1
+  AND (SELECT COALESCE(MAX(f.failed_at), 0) FROM deliveries f WHERE f.channel_id = c.id) >
+      MAX(COALESCE(c.tested_ok_at, 0), (SELECT COALESCE(MAX(o.delivered_at), 0) FROM deliveries o WHERE o.channel_id = c.id))
+`
+
+// Channels that are on and gave up an alert after the last one that arrived
+// and after the last test that worked.
+func (q *Queries) CountFailingChannels(ctx context.Context, projectID *string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailingChannels, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createChannel = `-- name: CreateChannel :one
 INSERT INTO channels (id, project_id, org_id, name, kind, config, enabled, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at
+RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at
 `
 
 type CreateChannelParams struct {
@@ -50,6 +66,7 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
@@ -90,7 +107,7 @@ func (q *Queries) DeleteOrgChannel(ctx context.Context, arg DeleteOrgChannelPara
 }
 
 const getChannel = `-- name: GetChannel :one
-SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at FROM channels WHERE project_id = ? AND id = ?
+SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at FROM channels WHERE project_id = ? AND id = ?
 `
 
 type GetChannelParams struct {
@@ -111,12 +128,13 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (Channel
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
 
 const getChannelByName = `-- name: GetChannelByName :one
-SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at FROM channels WHERE project_id = ? AND name = ?
+SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at FROM channels WHERE project_id = ? AND name = ?
 `
 
 type GetChannelByNameParams struct {
@@ -137,12 +155,13 @@ func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNamePara
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
 
 const getOrgChannel = `-- name: GetOrgChannel :one
-SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at FROM channels WHERE org_id = ? AND project_id IS NULL AND id = ?
+SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at FROM channels WHERE org_id = ? AND project_id IS NULL AND id = ?
 `
 
 type GetOrgChannelParams struct {
@@ -164,12 +183,13 @@ func (q *Queries) GetOrgChannel(ctx context.Context, arg GetOrgChannelParams) (C
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at FROM channels WHERE project_id = ? ORDER BY name
+SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at FROM channels WHERE project_id = ? ORDER BY name
 `
 
 func (q *Queries) ListChannels(ctx context.Context, projectID *string) ([]Channel, error) {
@@ -191,6 +211,7 @@ func (q *Queries) ListChannels(ctx context.Context, projectID *string) ([]Channe
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TestedOkAt,
 		); err != nil {
 			return nil, err
 		}
@@ -206,7 +227,7 @@ func (q *Queries) ListChannels(ctx context.Context, projectID *string) ([]Channe
 }
 
 const listOrgChannels = `-- name: ListOrgChannels :many
-SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at FROM channels WHERE org_id = ? AND project_id IS NULL ORDER BY name
+SELECT id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at FROM channels WHERE org_id = ? AND project_id IS NULL ORDER BY name
 `
 
 // tenancy: org
@@ -229,6 +250,7 @@ func (q *Queries) ListOrgChannels(ctx context.Context, orgID string) ([]Channel,
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TestedOkAt,
 		); err != nil {
 			return nil, err
 		}
@@ -247,7 +269,7 @@ const setChannelEnabled = `-- name: SetChannelEnabled :one
 UPDATE channels
 SET enabled = ?, updated_at = ?
 WHERE project_id = ? AND id = ?
-RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at
+RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at
 `
 
 type SetChannelEnabledParams struct {
@@ -275,15 +297,38 @@ func (q *Queries) SetChannelEnabled(ctx context.Context, arg SetChannelEnabledPa
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
+}
+
+const setChannelTestedOk = `-- name: SetChannelTestedOk :exec
+UPDATE channels SET tested_ok_at = ?1 WHERE org_id = ?2 AND project_id IS ?3 AND id = ?4
+`
+
+type SetChannelTestedOkParams struct {
+	TestedOkAt *int64
+	OrgID      string
+	ProjectID  *string
+	ID         string
+}
+
+// tenancy: org (a project's channel, or with project_id NULL one of the org)
+func (q *Queries) SetChannelTestedOk(ctx context.Context, arg SetChannelTestedOkParams) error {
+	_, err := q.db.ExecContext(ctx, setChannelTestedOk,
+		arg.TestedOkAt,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
 }
 
 const setOrgChannelEnabled = `-- name: SetOrgChannelEnabled :one
 UPDATE channels
 SET enabled = ?, updated_at = ?
 WHERE org_id = ? AND project_id IS NULL AND id = ?
-RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at
+RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at
 `
 
 type SetOrgChannelEnabledParams struct {
@@ -312,6 +357,7 @@ func (q *Queries) SetOrgChannelEnabled(ctx context.Context, arg SetOrgChannelEna
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
@@ -320,7 +366,7 @@ const updateChannel = `-- name: UpdateChannel :one
 UPDATE channels
 SET name = ?, kind = ?, config = ?, enabled = ?, updated_at = ?
 WHERE project_id = ? AND id = ?
-RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at
+RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at
 `
 
 type UpdateChannelParams struct {
@@ -354,6 +400,7 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (C
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }
@@ -362,7 +409,7 @@ const updateOrgChannel = `-- name: UpdateOrgChannel :one
 UPDATE channels
 SET name = ?, kind = ?, config = ?, enabled = ?, updated_at = ?
 WHERE org_id = ? AND project_id IS NULL AND id = ?
-RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at
+RETURNING id, project_id, org_id, name, kind, config, enabled, created_at, updated_at, tested_ok_at
 `
 
 type UpdateOrgChannelParams struct {
@@ -397,6 +444,7 @@ func (q *Queries) UpdateOrgChannel(ctx context.Context, arg UpdateOrgChannelPara
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TestedOkAt,
 	)
 	return i, err
 }

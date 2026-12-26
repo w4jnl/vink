@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -242,10 +243,48 @@ type Channel struct {
 	Enabled   bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// TestedOKAt is when a test through the saved channel last worked.
+	TestedOKAt *time.Time
 }
 
 // IsOrg reports whether the channel belongs to the org rather than a project.
 func (c *Channel) IsOrg() bool { return c.ProjectID == "" }
+
+// DeliveryAttempts is how often an alert is tried before it is given up.
+const DeliveryAttempts = 6
+
+// ErrChannelOff means an alert's channel was switched off after the alert
+// was queued: it is dropped, not a failure.
+var ErrChannelOff = errors.New("channel is switched off")
+
+// ChannelHealth says whether a channel's alerts arrive.
+type ChannelHealth struct {
+	// LastSent is when an alert last arrived.
+	LastSent *time.Time
+	// GivenUp counts the alerts given up since the last one that arrived or
+	// the last test that worked; Since is when the first of them was.
+	GivenUp int
+	Since   time.Time
+	// Waiting counts the queued alerts behind one that failed at least
+	// once, Attempts how often it was tried and NextAttempt when it is next.
+	Waiting     int
+	Attempts    int
+	NextAttempt time.Time
+	// Error is what went wrong last; empty while all is well.
+	Error string
+}
+
+// Failing reports whether alerts were lost and nothing arrived since.
+func (h ChannelHealth) Failing() bool { return h.GivenUp > 0 }
+
+// Undelivered is an alert that was given up.
+type Undelivered struct {
+	ID, Kind, Error          string
+	Channel                  string
+	MonitorName, MonitorSlug string
+	ProjectName, ProjectSlug string
+	FailedAt                 time.Time
+}
 
 // RouteChannel is one channel a route sends to.
 type RouteChannel struct {

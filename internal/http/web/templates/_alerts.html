@@ -30,3 +30,8 @@
 <div class="vk-field{{if .Errors.on}} vk-field--error{{end}}"><span class="vk-field__label">Send on</span><div class="vk-checks">{{range .OnChecks}}{{checkbox .}}{{end}}</div>{{if .Errors.on}}<span class="vk-field__error">{{glyph "down" ""}}{{.Errors.on}}</span>{{else}}<span class="vk-field__hint">Late alerts reach only the routes that ask for them.</span>{{end}}</div>{{end}}
 
 {{define "route-actions"}}{{button (dict "Label" .SubmitLabel "Variant" "primary" "Type" "submit" "Attrs" (attrs "form" "route-form"))}}{{button (dict "Label" "Cancel" "Href" .CancelPath)}}{{if .EditID}}{{button (dict "Label" "Delete route" "Variant" "danger" "Confirm" "Really delete?" "Type" "submit" "Attrs" (attrs "form" "route-delete"))}}{{end}}{{end}}
+
+{{/* The alerts that were given up, below the channels of a project or an org. */}}
+{{define "undelivered"}}{{with .}}
+<h2 class="vk-listhead">Not delivered <span>{{.Count}}</span></h2>
+<div class="vk-srows">{{range .Rows}}{{settingsrow (dict "Title" .Name "Href" .Href "Sub" .Sub "Cells" .Cells)}}{{end}}</div>{{end}}{{end}}

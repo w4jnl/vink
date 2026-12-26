@@ -321,7 +321,7 @@ CREATE TABLE "channels" (
   config TEXT NOT NULL,
   enabled BOOLEAN NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, tested_ok_at INTEGER,
   UNIQUE (project_id, name)
 );
 CREATE UNIQUE INDEX channels_org_name ON channels(org_id, name) WHERE project_id IS NULL;
@@ -346,6 +346,8 @@ CREATE TABLE org_route_channels (
 );
 CREATE INDEX org_route_channels_channel ON org_route_channels(channel_id);
 CREATE INDEX org_route_channels_org ON org_route_channels(org_id);
+CREATE INDEX deliveries_channel_sent ON deliveries(channel_id, delivered_at);
+CREATE INDEX deliveries_channel_failed ON deliveries(channel_id, failed_at);
 -- Dbmate schema migrations
 INSERT INTO "schema_migrations" (version) VALUES
   ('20260927000000'),
@@ -358,4 +360,5 @@ INSERT INTO "schema_migrations" (version) VALUES
   ('20261006000000'),
   ('20261007000000'),
   ('20261009000000'),
-  ('20261209000000');
+  ('20261209000000'),
+  ('20261226000000');

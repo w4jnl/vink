@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"html"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/db/dbtest"
 	"github.com/w4jnl/vink/internal/domain"
+	"github.com/w4jnl/vink/internal/engine"
 	"github.com/w4jnl/vink/internal/http/middleware"
 	"github.com/w4jnl/vink/internal/notify"
 	"github.com/w4jnl/vink/internal/outbound"
@@ -3191,5 +3194,76 @@ func TestCustomDomainUnderAPath(t *testing.T) {
 	page = &domain.StatusPage{Slug: "grab", Title: "Grab", Public: true, CustomDomain: "vink.test"}
 	if _, err := e.svc.CreateStatusPage(ctx, e.scope, page, ""); err == nil || !strings.Contains(err.Error(), "address of vink itself") {
 		t.Errorf("taking the instance's host: %v", err)
+	}
+}
+
+// TestFailedAlertsOnTheChannelsTab: a channel that does not deliver says so
+// on its row, in the list below and on the Settings link, until a test works.
+func TestFailedAlertsOnTheChannelsTab(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var broken atomic.Bool
+	broken.Store(true)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if broken.Load() {
+			w.WriteHeader(502)
+		}
+	}))
+	defer hook.Close()
+	ch, err := e.svc.CreateChannel(ctx, e.scope, &domain.Channel{Name: "hook", Kind: domain.ChannelWebhook, Config: json.RawMessage(`{"url":"` + hook.URL + `"}`), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.monitor("job")
+	tgt, err := e.svc.ResolvePing(ctx, e.project.PingKey, "job", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.RecordPing(ctx, tgt, service.PingObservation{Signal: domain.SignalFail}); err != nil {
+		t.Fatal(err)
+	}
+	tab, badge := projPath+"/settings/channels", `Settings<span class="vk-top__count" title="1 channel is failing">`
+	if p := e.get(tab, false); strings.Contains(p.body, "Not deliver") || strings.Contains(p.body, "failing") {
+		t.Error("an alert not tried yet is no trouble")
+	}
+	disp := engine.NewDispatcher(e.svc, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return e.now })
+	run := func(times int) {
+		for range times {
+			if _, _, err := disp.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			e.now = e.now.Add(3 * time.Hour)
+		}
+	}
+	if _, _, err := disp.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := e.get(tab, false)
+	p.has(t, `vk-notice--warn`, `Trying again.</b> 1 alert is waiting. Attempt 1 of 6, the next in 30 s. The last error:`, `<code>webhook returned 502 Bad Gateway:`)
+	if strings.Contains(p.body, "failing") || strings.Contains(p.body, "Not delivered") {
+		t.Error("a retry is not a failure yet")
+	}
+	e.now = e.now.Add(3 * time.Hour)
+	run(5)
+	e.get(tab, false).has(t, badge, `vk-notice--error`, `Not delivering.</b> 1 alert was given up since `, `Not delivered <span>1 in the last 7 days</span>`,
+		`<a class="vk-srow__link" href="`+projPath+`/m/job">`, `<span class="vk-srow__sub" title="webhook returned 502 Bad Gateway`)
+	e.get(projPath, false).has(t, badge)
+	e.get("/account", false).has(t, badge)
+
+	// the tab a test answers with brings the section links along
+	path := tab + "/" + ch.ID + "/test"
+	e.post(path, nil, true).has(t, "Test failed.", `hx-target=".vk-top__nav"`, badge)
+	broken.Store(false)
+	ok := e.post(path, nil, true)
+	ok.has(t, "Test sent.", `hx-target=".vk-top__nav"`, "Not delivered <span>1 in")
+	if strings.Contains(ok.body, "failing") {
+		t.Error("the badge stays after a test that worked")
+	}
+	if p := e.get(tab, false); strings.Contains(p.body, "Not delivering.") {
+		t.Error("the notice stays after a test that worked")
+	}
+	e.now = e.now.Add(8 * 24 * time.Hour)
+	if p := e.get(tab, false); strings.Contains(p.body, "Not delivered") {
+		t.Error("the list goes back further than a week")
 	}
 }
