@@ -521,72 +521,74 @@ func (a *API) ackIncident(w http.ResponseWriter, r *http.Request) error {
 
 // --- channels -------------------------------------------------------------
 
-func (a *API) listChannels(w http.ResponseWriter, r *http.Request) error {
-	channels, err := a.svc.ListChannels(r.Context(), scope(r))
+// channelAPI serves the channels of one level, a project's or an org's.
+type channelAPI struct {
+	service.ChannelStore
+	svc *service.Service
+}
+
+func (h channelAPI) list(w http.ResponseWriter, r *http.Request) error {
+	channels, err := h.List(r.Context(), scope(r))
 	if err != nil {
 		return err
 	}
-	return a.writeChannels(w, r, channels)
-}
-
-// writeChannels answers with channels of the scope and how their alerts fare.
-func (a *API) writeChannels(w http.ResponseWriter, r *http.Request, channels []*domain.Channel) error {
 	items := make([]ChannelOut, 0, len(channels))
 	for _, c := range channels {
-		h, err := a.svc.ChannelHealth(r.Context(), scope(r), c)
+		health, err := h.svc.ChannelHealth(r.Context(), scope(r), c)
 		if err != nil {
 			return err
 		}
-		items = append(items, channelOut(c, h))
+		items = append(items, channelOut(c, health))
 	}
 	writeJSON(w, http.StatusOK, page[ChannelOut]{Items: items})
 	return nil
 }
 
-func (a *API) writeChannel(w http.ResponseWriter, r *http.Request, status int, c *domain.Channel) error {
-	h, err := a.svc.ChannelHealth(r.Context(), scope(r), c)
+// write answers with a channel of the scope and how its alerts fare.
+func (h channelAPI) write(w http.ResponseWriter, r *http.Request, status int, c *domain.Channel) error {
+	health, err := h.svc.ChannelHealth(r.Context(), scope(r), c)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, status, channelOut(c, h))
+	writeJSON(w, status, channelOut(c, health))
 	return nil
 }
 
-func (a *API) createChannel(w http.ResponseWriter, r *http.Request) error {
+func (h channelAPI) create(w http.ResponseWriter, r *http.Request) error {
 	var in ChannelIn
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
-	c, err := a.svc.CreateChannel(r.Context(), scope(r), in.toDomain())
+	c, err := h.Create(r.Context(), scope(r), in.toDomain())
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Location", locationFor(r, "/channels/"+c.ID))
-	return a.writeChannel(w, r, http.StatusCreated, c)
+	return h.write(w, r, http.StatusCreated, c)
 }
 
-func (a *API) getChannel(w http.ResponseWriter, r *http.Request) error {
-	c, err := a.svc.Channel(r.Context(), scope(r), r.PathValue("id"))
+func (h channelAPI) get(w http.ResponseWriter, r *http.Request) error {
+	c, err := h.Get(r.Context(), scope(r), r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	return a.writeChannel(w, r, http.StatusOK, c)
+	return h.write(w, r, http.StatusOK, c)
 }
 
-func (a *API) putChannel(w http.ResponseWriter, r *http.Request) error {
+func (h channelAPI) put(w http.ResponseWriter, r *http.Request) error {
 	var in ChannelIn
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
-	c, err := a.svc.UpdateChannel(r.Context(), scope(r), r.PathValue("id"), in.toDomain())
+	c, err := h.Update(r.Context(), scope(r), r.PathValue("id"), in.toDomain())
 	if err != nil {
 		return err
 	}
-	return a.writeChannel(w, r, http.StatusOK, c)
+	return h.write(w, r, http.StatusOK, c)
 }
 
-func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) error {
-	if err := a.svc.DeleteChannel(r.Context(), scope(r), r.PathValue("id")); err != nil {
+func (h channelAPI) remove(w http.ResponseWriter, r *http.Request) error {
+	if err := h.Delete(r.Context(), scope(r), r.PathValue("id")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1062,56 +1064,7 @@ func (a *API) deleteOrgStatusPage(w http.ResponseWriter, r *http.Request) error 
 	return nil
 }
 
-// --- channels and routes (org level) ----------------------------------------
-
-func (a *API) listOrgChannels(w http.ResponseWriter, r *http.Request) error {
-	channels, err := a.svc.ListOrgChannels(r.Context(), scope(r))
-	if err != nil {
-		return err
-	}
-	return a.writeChannels(w, r, channels)
-}
-
-func (a *API) createOrgChannel(w http.ResponseWriter, r *http.Request) error {
-	var in ChannelIn
-	if err := decodeJSON(r, &in); err != nil {
-		return err
-	}
-	c, err := a.svc.CreateOrgChannel(r.Context(), scope(r), in.toDomain())
-	if err != nil {
-		return err
-	}
-	w.Header().Set("Location", locationFor(r, "/channels/"+c.ID))
-	return a.writeChannel(w, r, http.StatusCreated, c)
-}
-
-func (a *API) getOrgChannel(w http.ResponseWriter, r *http.Request) error {
-	c, err := a.svc.OrgChannel(r.Context(), scope(r), r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return a.writeChannel(w, r, http.StatusOK, c)
-}
-
-func (a *API) putOrgChannel(w http.ResponseWriter, r *http.Request) error {
-	var in ChannelIn
-	if err := decodeJSON(r, &in); err != nil {
-		return err
-	}
-	c, err := a.svc.UpdateOrgChannel(r.Context(), scope(r), r.PathValue("id"), in.toDomain())
-	if err != nil {
-		return err
-	}
-	return a.writeChannel(w, r, http.StatusOK, c)
-}
-
-func (a *API) deleteOrgChannel(w http.ResponseWriter, r *http.Request) error {
-	if err := a.svc.DeleteOrgChannel(r.Context(), scope(r), r.PathValue("id")); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
+// --- routes (org level) -----------------------------------------------------
 
 // orgProjects maps the org's project slugs to ids and back.
 func (a *API) orgProjects(r *http.Request) (ids, slugs map[string]string, err error) {
