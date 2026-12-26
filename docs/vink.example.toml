@@ -10,6 +10,7 @@ trusted_proxies = []                   # CIDRs whose X-Forwarded-For is believed
 
 [ping]
 listen = ""                            # optional second listener for pings only, e.g. ":8081"
+main = true                            # pings stay on the main listener too; false serves them on ping.listen only
 base_url = ""                          # optional separate address for ping URLs
 body_limit = "64KB"                    # a ping body larger than this is truncated
 rate_per_monitor = 10                  # pings per minute per monitor
@@ -58,7 +59,7 @@ groups_header = "Remote-Groups"
 groups_separator = ","
 strip_realm = true                     # j@CORP.EXAMPLE becomes j
 lowercase = true
-group_pattern = "^vink:(?P<org>[a-z0-9-]+):(?P<role>owner|admin|member|viewer)$"
+group_pattern = "^vink:(?P<org>[a-z0-9-]+)(?:/(?P<project>[a-z0-9-]+))?:(?P<role>owner|admin|member|viewer)$"
 instance_admin_group = "vink:admin"
 default_org = ""                       # give every signed-in person viewer in this org
 logout_url = ""                        # with the provider's return parameter, e.g. ".../logout?rd=https://vink.example.com"
@@ -78,7 +79,7 @@ username_claim = "preferred_username"  # becomes the username; sub when missing
 groups_claim = "groups"
 strip_realm = false
 lowercase = true
-group_pattern = "^vink:(?P<org>[a-z0-9-]+):(?P<role>owner|admin|member|viewer)$"
+group_pattern = "^vink:(?P<org>[a-z0-9-]+)(?:/(?P<project>[a-z0-9-]+))?:(?P<role>owner|admin|member|viewer)$"
 instance_admin_group = "vink:admin"
 default_org = ""
 logout_url = ""                        # the provider's end-session URL with its return parameter

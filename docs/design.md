@@ -58,19 +58,19 @@ One process, four transports that never touch the database directly, a service l
 The CLI is a client of the REST API and shares no code with the server except the domain types and the YAML apply schema. Its pings go through the ping module (`ping/`, `github.com/w4jnl/vink/ping`), which the main module requires at a tagged version, so the CLI and Go programs send pings the same way. The ping ingress and agent gateway call the service layer's `Observe` path, which validates the key and hands an `Observation` to the state machine.
 
 ```
-cmd/vink/                  cobra root; subcommands: serve, agent, migrate, admin, ctx, apply, get, ls, ping, status, export, import
+cmd/vink/                  cobra root; subcommands: serve, agent, migrate, admin, ctx, ls, get, logs, projects, status, uptime, pages, ping, run, pause, resume, check, ack, apply, export, import
 internal/config/          TOML + VINK_* env, validation, redaction for logs
 internal/domain/          Monitor, Spec (per kind), Observation, State, Event, Incident, Scope, Role, ids
 internal/db/              db.go (open, pragmas, WAL, busy_timeout), generated sqlc code
 internal/db/migrations/   YYYYMMDDHHMMSS_name.sql (-- migrate:up / down), embedded, dbmate file format, applied by our own runner; schema.sql dumped for sqlc
 internal/db/queries/      *.sql grouped by table; every query takes project_id (or org_id)
-internal/service/         orgs.go projects.go monitors.go keys.go channels.go pages.go maintenance.go apply.go observe.go
-internal/engine/          scheduler.go statemachine.go dispatcher.go bus.go (in-process, typed channels)
+internal/service/         one file per resource (orgs, projects, members, projectmembers, monitors, channels, routes, pages, …), org-level ones apart (orgchannels, orgroutes, orgpages), apply.go observe.go audit.go retention.go
+internal/engine/          scheduler.go statemachine.go checkmachine.go pool.go dispatcher.go bus.go (in-process, typed channels)
 internal/checks/          checker.go (interface, registry) http.go tcp.go dns.go tls.go icmp.go
 internal/schedule/        period + cron next-due, timezone handling, DST table tests
 internal/notify/          notifier.go (interface) smtp.go webhook.go ntfy.go gotify.go matrix.go slackhook.go alertmanager.go
-internal/auth/            proxyheader.go local.go session.go apikey.go pingkey.go roles.go middleware.go
-internal/http/            server.go router.go middleware/ (reqid, log, recover, csrf, scope)
+internal/auth/            auth.go (proxy headers, sessions, API keys, roles in org and project, the scope) oidc.go
+internal/http/            server.go, middleware/ (request id, log, recover, CSRF, path prefix)
 internal/http/web/        page handlers, templates/ (layout, pages, partials), static/ (css, htmx.min.js)
 internal/http/api/        v1 handlers, problem.go, pagination.go, openapi.yaml served at /api/v1/openapi.yaml
 internal/http/ping/       ingress handlers, rate limit, body capture
@@ -80,7 +80,7 @@ internal/cli/             REST client, contexts (~/.config/vink/config.toml), ta
 internal/metrics/         Prometheus collectors
 ping/                     github.com/w4jnl/vink/ping, the Go client for the ping ingress: its own go.mod (go 1.22, standard library only), tagged ping/vX.Y.Z apart from vink's releases
 ping-py/                  vink_ping, the Python client: one file, standard library only, Python 3.9+, installed from git, tagged ping-py/vX.Y.Z
-docs/                     apply-schema.json, deploy/ (systemd, compose, traefik-authelia, apache-kerberos)
+docs/                     apply-schema.json, deploy/ (systemd, compose, traefik-authelia, apache-kerberos, nginx), diagrams/ (render.py draws them), design-system/
 ```
 
 **Conventions inside the tree**
@@ -94,7 +94,7 @@ docs/                     apply-schema.json, deploy/ (systemd, compose, traefik-
 
 ## Data model
 
-Twenty-five tables; every row below `projects` carries `project_id`, every row below `orgs` carries `org_id`, and the two are denormalised onto the hot tables (`monitors`, `observations`, `events`) so no scope check needs a join. The account tables at the end (`recovery_codes`, `login_challenges`, `reset_tokens`) hang off `users` and carry no org.
+Twenty-eight tables; every row below `projects` carries `project_id`, every row below `orgs` carries `org_id`, and the two are denormalised onto the hot tables (`monitors`, `observations`, `events`) so no scope check needs a join. The account tables at the end (`recovery_codes`, `login_challenges`, `reset_tokens`) hang off `users` and carry no org.
 
 ![Data model: everything hangs off a project; a project hangs off an org](diagrams/data-model.png)
 

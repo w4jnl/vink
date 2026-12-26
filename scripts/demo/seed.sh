@@ -190,6 +190,8 @@ CSRF=$(curl -s -b "$JAR" "$BASE/o/homelab/admin/members?invite=1" | grep -o 'nam
 LINK=$(curl -s -b "$JAR" -c "$JAR" -X POST --data-urlencode "_csrf=$CSRF" --data-urlencode "inv_for=Sam" --data-urlencode "inv_role=member" "$BASE/o/homelab/admin/members/invites" | grep -o '/invite/iv_[A-Za-z0-9]*' | head -1)
 curl -s -o /dev/null -H "X-Forwarded-For: 192.0.2.7" -X POST --data-urlencode "username=sam" --data-urlencode "display_name=Sam Rivera" --data-urlencode "password=sam-password-1" "$BASE$LINK"
 ./vink admin user grant sam --org homelab --role admin >/dev/null
+printf 'anna-password-1\n' | ./vink admin user create anna --name "Anna Vos" --password-stdin >/dev/null
+./vink admin user grant anna --org homelab --project homelab --role viewer >/dev/null
 curl -s -o /dev/null -H "$FROM_CI" -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"interval":"45s"}' "$BASE/api/v1/monitors/api-health"
 echo "audit log seeded"
 
@@ -219,8 +221,8 @@ export DEMO_USER="demo"
 export DEMO_PASSWORD="$PASSWORD"
 export DEMO_DB="$DB"
 ENV
-echo "waiting 65 s for photo-sync to turn late"
-sleep 65
+echo "waiting 95 s for photo-sync to turn late (a period of 1 min and 30 s tolerance)"
+sleep 95
 ./vink ls
 echo
 echo "running at $BASE (user demo, password $PASSWORD); $DEMO_DIR/env has the keys"
