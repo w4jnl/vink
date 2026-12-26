@@ -4,7 +4,7 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
-## Unreleased
+## 0.7.0 (2026-12-26)
 
 - **Access to one project.** Besides a role in the whole org, a person can have a role in a single
   project: viewer, member or admin. They see that project and nothing else of the org. Where they
