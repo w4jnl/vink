@@ -9,14 +9,14 @@ Jobs ping a URL when they run, as with Healthchecks; vink checks HTTP, TCP, DNS,
 targets on an interval, as Uptime Kuma does. Both feed one state machine, one incident list, one
 set of alert routes and public status pages, behind a web UI, a REST API and a CLI.
 
-<p align="center"><img src="assets/readme/monitors-dark.png" alt="The monitor list in the dark theme: nine monitors with state and tag chips above them, one up, late, down, paused and new each, and the drawer of nightly-backup open on the right showing it down for a minute, its ping URL, a 24-hour bar and the failed run with exit 1 and the restic lock message" width="900"></p>
+<p align="center"><img src="assets/readme/monitors-dark.png" alt="The monitor list in the dark theme: nine monitors with state and tag chips above them, five up and one each late, down, paused and new, and the drawer of nightly-backup open on the right showing it down for a minute, its ping URL, a 24-hour bar and the failed run with exit 1 and the restic lock message" width="900"></p>
 
 <p align="center">
 <img src="assets/readme/status-light.png" alt="A public status page in the light theme: a red banner saying one service is down, two groups of monitors with 90-day uptime bars, and the open incident" width="440">
 <img src="assets/readme/new-monitor-dark.png" alt="The create form in the dark theme: the kind picker on Heartbeat, a cron schedule of 0 3 * * * with the next three runs spelled out, timezone Europe/Amsterdam and a 30-minute grace" width="440">
 </p>
 
-<p align="center"><img src="assets/readme/run.gif" alt="A 21-second terminal recording: vink ls shows nightly-backup down, vink run wraps a backup script that succeeds, vink ls shows it up again, and vink logs lists the last three observations" width="880"></p>
+<p align="center"><img src="assets/readme/run.gif" alt="A 27-second terminal recording: vink ls shows nightly-backup down, vink run wraps a backup script that succeeds, vink ls shows it up again, vink logs lists the last three observations, and vink uptime draws the status page with a 90-day bar per monitor" width="880"></p>
 
 ## Setup
 
@@ -125,22 +125,27 @@ hosted synthetic monitor).
 - **Checks**: HTTP with status, keyword and JSON path assertions, redirects and a private CA; TCP
   with a banner; DNS; TLS expiry; ICMP. Each on an interval from 10 s with a timeout, confirm
   retries, failure and recovery thresholds, latency sparklines, `check now`.
-- **History**: a drawer with the last day's bar, observations and state changes for every
-  monitor, and a full page behind it with the whole timeline grouped by day, filtered by
-  outcome and period, loading older rows as you scroll.
+- **History**: a drawer with the last day's bar, observations and state changes for every monitor, a
+  response-time chart for checks, and a full page behind it with the whole timeline grouped by day,
+  filtered by outcome and period, loading older rows as you scroll.
+- **Many monitors**: filter by state, tag, kind or text, tick several to pause, resume or tag them
+  at once, and see every project you can open on one page, with its monitors by state.
 - **Any screen**: one stylesheet, no build step, and the same pages on a phone, a tablet and a
   wide monitor; the drawer becomes the page where there is no room beside the list.
 - **Alerts**: routes match tags and send `down`, `up` and `late` to SMTP, webhooks with Go
   templates, ntfy, Gotify, Matrix, Slack-compatible hooks and Alertmanager; repeats while an
   incident stays unacknowledged; six delivery attempts with backoff; one-click acknowledgement
-  links; a Test button per channel; maintenance windows, one-off and weekly.
-- **Status pages**: per project, or per org across its projects, at `/s/<slug>`, grouped by tag
-  or by project, 90-day bars, open incidents and optionally those of the last 7, 30 or 90 days, an
-  optional password, a custom domain, SVG and JSON badges, cacheable for 30 s and free of scripts.
-- **Teams and sign-in**: orgs, projects and the roles viewer, member, admin and owner; invites
-  by one-time link; monitor and agent quotas per org; an instance admin page; local accounts with
-  TOTP and recovery codes; trusted proxy headers; OpenID Connect with PKCE; groups mapped to
-  roles; an audit log per org and for the instance with the before and after of every change.
+  links; a Test button per channel, and a channel that does not deliver says so, with the alerts it
+  lost; channels and routes of an org for all its projects; maintenance windows, one-off and weekly.
+- **Status pages**: per project, or per org across its projects, at `/s/<slug>`, grouped by tag or
+  by project, 90-day bars, open incidents with the note you wrote on them, optionally those of the
+  last 7, 30 or 90 days, the same page in the terminal with `vink uptime`, an optional password, a
+  custom domain, SVG and JSON badges, cacheable for 30 s and free of scripts.
+- **Teams and sign-in**: orgs, projects and the roles viewer, member, admin and owner, in the whole
+  org or in one project; invites by one-time link; monitor and agent quotas per org; an instance
+  admin page; local accounts with TOTP and recovery codes; trusted proxy headers; OpenID Connect
+  with PKCE; groups mapped to roles; an audit log per org and for the instance with the before and
+  after of every change.
 - **Config as code**: `vink apply` and `vink export` for a project or a whole org, a JSON Schema
   for the file, a diff, a dry run and a prune; importers for Healthchecks and Uptime Kuma.
 - **Operations**: one binary and one SQLite file, `vink admin backup` while running, 90 days of
@@ -227,27 +232,29 @@ Every kind takes `interval` (10 s or more; 30 s through an agent), `timeout`, `c
 
 ### Alerts
 
-A route matches monitors by tags (all of the route's tags; none matches every monitor) and sends
-the events in its `on` list to its channels, with an optional `repeat_every` while the incident
-stays unacknowledged. Channels are `smtp`, `webhook` (a Go template over the notification;
+A route matches monitors by tags (all of the route's tags; none matches every monitor) and sends the
+events in its `on` list to its channels, with an optional `repeat_every` while the incident stays
+unacknowledged. Channels are `smtp`, `webhook` (a Go template over the notification;
 `docs/webhook-templates/` has PagerDuty, Opsgenie, Discord and Telegram), `ntfy`, `gotify`,
-`matrix`, `slackhook` and `alertmanager`. Deliveries go through an outbox: six attempts at 30 s,
-2 min, 10 min, 30 min and 2 h, in order per monitor. A `down` caused by a ping carries the
-ping's message (`?msg=` or the tail of its body) and exit code, so the alert says why. Every
-notification carries a signed acknowledgement link that works for seven days without a sign-in. Maintenance windows, one-off
-or weekly with a timezone, hold alerts back for the monitors that carry their tags. An org's
-admins can also keep channels and routes in org settings: an org route covers a chosen few of
-the org's projects or all of them, new ones included, and fires beside each project's own routes.
+`matrix`, `slackhook` and `alertmanager`. Deliveries go through an outbox: six attempts at 30 s, 2
+min, 10 min, 30 min and 2 h, in order per monitor. A `down` caused by a ping carries the ping's
+message (`?msg=` or the tail of its body) and exit code, so the alert says why. A channel that stops
+delivering is marked on the Channels tab, above the alerts given up in the last 7 days. Every
+notification carries a signed acknowledgement link that works for seven days without a sign-in.
+Maintenance windows, one-off or weekly with a timezone, hold alerts back for the monitors that carry
+their tags. An org's admins can also keep channels and routes in org settings: an org route covers a
+chosen few of the org's projects or all of them, new ones included, and fires beside each project's
+own routes.
 
 ### Status pages and badges
 
-A status page shows the monitors that carry any of its tags, grouped by tag, each with a state
-and a 90-day bar built from its events, plus open incidents. A project's members make pages in
-its settings. An org's admins make pages in org settings that span the org's projects, all of
-them or a chosen few, one box per project or grouped by tag across them. Any page can also list
-the incidents resolved in the last 7, 30 or 90 days, showing the monitor, when it started and how
-long it lasted, never the reason. It ships no script, is cacheable for 30 s, can ask for a
-password, and can be served on its own domain routed to vink. Badges live at
+A status page shows the monitors that carry any of its tags, grouped by tag, each with a state and a
+90-day bar built from its events, plus open incidents. A project's members make pages in its
+settings. An org's admins make pages in org settings that span the org's projects, all of them or a
+chosen few, one box per project or grouped by tag across them. Any page can also list the incidents
+resolved in the last 7, 30 or 90 days, showing the monitor, when it started, how long it lasted and
+the note people wrote on it, never the reason. It ships no script, is cacheable for 30 s, can ask
+for a password, and can be served on its own domain routed to vink. Badges live at
 `/s/<slug>/badge/<monitor>.svg` and `.json` (Shields schema), or
 `/s/<slug>/badge/<project>/<monitor>.svg` on an org page where two projects share a slug.
 
@@ -273,6 +280,9 @@ go down for lack of an agent.
   see that project and nothing else of the org. Give it on the org's Members tab under Project
   access, with an invite into one project, or with
   `vink admin user grant anna --org homelab --project shop --role viewer`.
+
+<p align="center"><img src="assets/readme/members-light.png" alt="The Members tab of an org in the light theme: two members with a role in the whole org, below them Project access with one person who is a viewer in the project homelab, then a used invite and the owner actions" width="900"></p>
+
 - Invites are one-time links that expire after seven days and create a local account with its
   membership; owners invite owners.
 - Local accounts: argon2id passwords, sessions you can list and sign out, TOTP from an
@@ -313,7 +323,7 @@ admin › API keys or with `vink admin key create`).
 | `vink agent --server … --token …` | runs a probe agent that connects out to the server |
 | `vink admin init --org <slug> --user <name> --password-stdin` | bootstraps an empty database: instance admin, first org, first project, rw API key |
 | `vink admin org create\|ls\|set\|rm` · `org key create\|ls\|revoke` | orgs, their names and quotas (`set <slug> --quota-monitors 50`), and org keys (read, export and apply for a whole org); `rm` takes an org without projects |
-| `vink admin user ls\|create\|promote\|demote\|disable\|enable\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org, and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
+| `vink admin user ls\|create\|promote\|demote\|disable\|enable\|grant\|revoke\|totp-reset\|reset-link` | users, roles in an org or in one project (`--project`), and the break-glass for a lost phone or password; `create --source proxy` makes a proxy account ahead of its first visit |
 | `vink admin key create\|ls\|revoke` | instance admin keys for `vink admin` through a context; `create` runs on the server host |
 | `vink admin agent add\|ls\|revoke` | an org's probe agents |
 | `vink admin backup --out <file>` | a consistent copy of the database with VACUUM INTO |

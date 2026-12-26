@@ -69,9 +69,16 @@ def main() -> None:
         page.wait_for_selector("details.vk-audit[open] .vk-diff")
         page.evaluate("window.scrollTo(0, 0)")
         box = page.locator("details.vk-audit[open]").first.bounding_box()
-        height = min(int(box["y"] + box["height"]) + 24, 1800)
+        height = min(int(box["y"] + box["height"]), 1800)
         page.screenshot(path=str(OUT / "audit-light.png"), full_page=True, clip={"x": 0, "y": 0, "width": 1440, "height": height})
         print("audit-light.png")
+
+        # the org's members, light, with the person who has access to one project
+        page.goto(f"{base}/o/homelab/admin/members")
+        page.wait_for_selector("text=Project access")
+        height = min(page.evaluate("document.querySelector('main').getBoundingClientRect().bottom"), 1200)
+        page.screenshot(path=str(OUT / "members-light.png"), full_page=True, clip={"x": 0, "y": 0, "width": 1440, "height": height})
+        print("members-light.png")
 
         # 4. the public status page, light, full height up to 1200 px
         page.goto(f"{base}/s/homelab")
@@ -81,10 +88,10 @@ def main() -> None:
         print("status-light.png")
         ctx.close()
         browser.close()
-    for name in ("monitors-dark", "new-monitor-dark", "audit-light", "status-light"):
+    for name in ("monitors-dark", "new-monitor-dark", "audit-light", "members-light", "status-light"):
         f = OUT / f"{name}.png"
         print(f"{f.name}: {f.stat().st_size // 1024} KB")
-    if any((OUT / f"{n}.png").stat().st_size > 600 * 1024 for n in ("monitors-dark", "new-monitor-dark", "audit-light", "status-light")):
+    if any((OUT / f"{n}.png").stat().st_size > 600 * 1024 for n in ("monitors-dark", "new-monitor-dark", "audit-light", "members-light", "status-light")):
         print("a capture is over 600 KB; run oxipng -o4 or pngquant on it", file=sys.stderr)
 
 

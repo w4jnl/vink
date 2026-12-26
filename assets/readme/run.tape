@@ -19,4 +19,6 @@ Sleep 5s
 Type "vink ls" Enter
 Sleep 4s
 Type "vink logs nightly-backup -n 3" Enter
+Sleep 5s
+Type "clear; vink uptime homelab" Enter
 Sleep 6s
