@@ -112,7 +112,8 @@ type settingsData struct {
 
 // settingsOpts carries what a request adds to a tab: an open panel, the
 // notes under rows, a freshly created key. nav sends the section links
-// along with a swapped tab, for an action that changes their badges.
+// along with a swapped tab, for an action that changes their badges; the
+// org tabs have none and ignore it.
 type settingsOpts struct {
 	nav     bool
 	panel   *panelData
@@ -461,22 +462,10 @@ func (h *Web) settings(c *reqCtx) error {
 	var o settingsOpts
 	var err error
 	switch {
-	case tabName == "channels" && q.Has("add"):
-		if !c.scope.CanEdit() {
-			return domain.ErrForbidden
-		}
-		o.panel = h.channelPanel(c, nil, q.Get("kind"))
-		for _, k := range channelFields {
-			if q.Has(k) {
-				o.panel.Values[k] = strings.TrimSpace(q.Get(k))
-			}
-		}
-	case tabName == "channels" && q.Get("edit") != "":
-		ch, err := h.svc.Channel(ctx, c.scope, q.Get("edit"))
-		if err != nil {
+	case tabName == "channels":
+		if o.panel, err = h.projectChannels().panel(c); err != nil {
 			return err
 		}
-		o.panel = h.channelPanel(c, ch, "")
 	case tabName == "routes" && q.Has("add"):
 		if !c.scope.CanEdit() {
 			return domain.ErrForbidden
@@ -562,8 +551,49 @@ func applyPanelValidation(p *panelData, err error) bool {
 
 // --- channels -------------------------------------------------------------
 
-func (h *Web) channelPanel(c *reqCtx, ch *domain.Channel, kind string) *panelData {
-	return h.channelPanelAt(c, c.projectPath()+"/settings/channels", ch, kind)
+// channelTab is the channels tab of a project or an org: its channels,
+// its path and how it renders. The channel handlers are its methods.
+type channelTab struct {
+	service.ChannelStore
+	h      *Web
+	root   func(c *reqCtx) string
+	render func(c *reqCtx, status int, o settingsOpts) error
+}
+
+func (h *Web) projectChannels() channelTab {
+	return channelTab{h.svc.ProjectChannels(), h, func(c *reqCtx) string { return c.projectPath() + "/settings/channels" },
+		func(c *reqCtx, status int, o settingsOpts) error { return h.renderTab(c, status, "channels", o) }}
+}
+
+func (h *Web) orgChannels() channelTab {
+	return channelTab{h.svc.OrgChannels(), h, func(c *reqCtx) string { return c.orgPath() + "/channels" },
+		func(c *reqCtx, status int, o settingsOpts) error { return h.orgAlertsTab(c, status, "channels", o) }}
+}
+
+// panel is the panel the query opens: ?add=1, filled from the query, or
+// ?edit={id}; else nil.
+func (t channelTab) panel(c *reqCtx) (*panelData, error) {
+	q := c.r.URL.Query()
+	switch {
+	case q.Has("add"):
+		if !c.scope.CanEdit() {
+			return nil, domain.ErrForbidden
+		}
+		p := t.h.channelPanelAt(c, t.root(c), nil, q.Get("kind"))
+		for _, k := range channelFields {
+			if q.Has(k) {
+				p.Values[k] = strings.TrimSpace(q.Get(k))
+			}
+		}
+		return p, nil
+	case q.Get("edit") != "":
+		ch, err := t.Get(c.r.Context(), c.scope, q.Get("edit"))
+		if err != nil {
+			return nil, err
+		}
+		return t.h.channelPanelAt(c, t.root(c), ch, ""), nil
+	}
+	return nil, nil
 }
 
 // channelPanelAt is the add or edit panel of the channels tab at root.
@@ -784,9 +814,9 @@ func testConfig(ch, cur *domain.Channel) json.RawMessage {
 	return ch.Config
 }
 
-// saveChannel creates (no id) or updates a channel; action=test sends a
+// save creates (no id) or updates a channel; action=test sends a
 // test through the unsaved form instead.
-func (h *Web) saveChannel(c *reqCtx) error {
+func (t channelTab) save(c *reqCtx) error {
 	if err := c.r.ParseForm(); err != nil {
 		return err
 	}
@@ -795,77 +825,77 @@ func (h *Web) saveChannel(c *reqCtx) error {
 	var cur *domain.Channel
 	if id != "" {
 		var err error
-		if cur, err = h.svc.Channel(ctx, c.scope, id); err != nil {
+		if cur, err = t.Get(ctx, c.scope, id); err != nil {
 			return err
 		}
 	}
-	p := h.channelPanel(c, cur, strings.TrimSpace(c.r.PostFormValue("kind")))
+	p := t.h.channelPanelAt(c, t.root(c), cur, strings.TrimSpace(c.r.PostFormValue("kind")))
 	ch := readChannelForm(c, p, cur)
 	opts := settingsOpts{panel: p}
 	if c.r.PostFormValue("action") == "test" {
-		err := h.svc.TestChannelConfig(ctx, c.scope, ch.Kind, testConfig(ch, cur))
+		err := t.TestConfig(ctx, c.scope, ch.Kind, testConfig(ch, cur))
 		if applyPanelValidation(p, err) {
-			return h.renderTab(c, http.StatusUnprocessableEntity, "channels", opts)
+			return t.render(c, http.StatusUnprocessableEntity, opts)
 		}
 		if errors.Is(err, domain.ErrForbidden) {
 			return err
 		}
 		p.Note = testNote(err)
-		return h.renderTab(c, http.StatusOK, "channels", opts)
+		return t.render(c, http.StatusOK, opts)
 	}
 	if len(p.Errors) > 0 {
-		return h.renderTab(c, http.StatusUnprocessableEntity, "channels", opts)
+		return t.render(c, http.StatusUnprocessableEntity, opts)
 	}
 	var err error
 	if cur == nil {
-		_, err = h.svc.CreateChannel(ctx, c.scope, ch)
+		_, err = t.Create(ctx, c.scope, ch)
 	} else {
-		_, err = h.svc.UpdateChannel(ctx, c.scope, id, ch)
+		_, err = t.Update(ctx, c.scope, id, ch)
 	}
 	if err != nil {
 		if applyPanelValidation(p, err) {
-			return h.renderTab(c, http.StatusUnprocessableEntity, "channels", opts)
+			return t.render(c, http.StatusUnprocessableEntity, opts)
 		}
 		if errors.Is(err, domain.ErrConflict) {
 			p.Errors["name"] = "A channel with this name exists."
-			return h.renderTab(c, http.StatusUnprocessableEntity, "channels", opts)
+			return t.render(c, http.StatusUnprocessableEntity, opts)
 		}
 		return err
 	}
-	return h.redirect(c, c.projectPath()+"/settings/channels")
+	return t.h.redirect(c, t.root(c))
 }
 
-func (h *Web) deleteChannel(c *reqCtx) error {
-	if err := h.svc.DeleteChannel(c.r.Context(), c.scope, c.r.PathValue("id")); err != nil {
+func (t channelTab) remove(c *reqCtx) error {
+	if err := t.Delete(c.r.Context(), c.scope, c.r.PathValue("id")); err != nil {
 		return err
 	}
-	return h.redirect(c, c.projectPath()+"/settings/channels")
+	return t.h.redirect(c, t.root(c))
 }
 
-// testChannel sends a test through a saved channel and shows the result
-// under its row.
-func (h *Web) testChannel(c *reqCtx) error {
+// sendTest sends a test through a saved channel and shows the result under
+// its row.
+func (t channelTab) sendTest(c *reqCtx) error {
 	id := c.r.PathValue("id")
-	err := h.svc.TestChannel(c.r.Context(), c.scope, id)
+	err := t.Test(c.r.Context(), c.scope, id)
 	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrForbidden) {
 		return err
 	}
-	return h.renderTab(c, http.StatusOK, "channels", settingsOpts{nav: true, notes: map[string]*noteData{id: testNote(err)}})
+	return t.render(c, http.StatusOK, settingsOpts{nav: true, notes: map[string]*noteData{id: testNote(err)}})
 }
 
-func (h *Web) toggleChannel(c *reqCtx) error {
+func (t channelTab) toggle(c *reqCtx) error {
 	ctx := c.r.Context()
-	ch, err := h.svc.Channel(ctx, c.scope, c.r.PathValue("id"))
+	ch, err := t.Get(ctx, c.scope, c.r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	if _, err := h.svc.SetChannelEnabled(ctx, c.scope, ch.ID, !ch.Enabled); err != nil {
+	if _, err := t.SetEnabled(ctx, c.scope, ch.ID, !ch.Enabled); err != nil {
 		return err
 	}
 	if c.htmx() {
-		return h.renderTab(c, http.StatusOK, "channels", settingsOpts{nav: true})
+		return t.render(c, http.StatusOK, settingsOpts{nav: true})
 	}
-	return h.redirect(c, c.projectPath()+"/settings/channels")
+	return t.h.redirect(c, t.root(c))
 }
 
 // --- routes ---------------------------------------------------------------

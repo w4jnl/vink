@@ -1,9 +1,7 @@
 package web
 
 import (
-	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/http/web/ui"
@@ -60,114 +58,6 @@ func (h *Web) orgAlertsTab(c *reqCtx, status int, tab string, o settingsOpts) er
 		name = "admin-" + tab
 	}
 	return h.render(c, status, "admin", name, d)
-}
-
-// --- channels -------------------------------------------------------------
-
-func (h *Web) orgChannelsList(c *reqCtx) error {
-	root := c.orgPath() + "/channels"
-	q := c.r.URL.Query()
-	var o settingsOpts
-	switch {
-	case q.Has("add"):
-		o.panel = h.channelPanelAt(c, root, nil, q.Get("kind"))
-		for _, k := range channelFields {
-			if q.Has(k) {
-				o.panel.Values[k] = strings.TrimSpace(q.Get(k))
-			}
-		}
-	case q.Get("edit") != "":
-		ch, err := h.svc.OrgChannel(c.r.Context(), c.scope, q.Get("edit"))
-		if err != nil {
-			return err
-		}
-		o.panel = h.channelPanelAt(c, root, ch, "")
-	}
-	return h.orgAlertsTab(c, http.StatusOK, "channels", o)
-}
-
-// saveOrgChannel creates (no id) or updates a channel of the org;
-// action=test sends a test through the unsaved form instead.
-func (h *Web) saveOrgChannel(c *reqCtx) error {
-	if err := c.r.ParseForm(); err != nil {
-		return err
-	}
-	ctx := c.r.Context()
-	id := c.r.PathValue("id")
-	var cur *domain.Channel
-	if id != "" {
-		var err error
-		if cur, err = h.svc.OrgChannel(ctx, c.scope, id); err != nil {
-			return err
-		}
-	}
-	p := h.channelPanelAt(c, c.orgPath()+"/channels", cur, strings.TrimSpace(c.r.PostFormValue("kind")))
-	ch := readChannelForm(c, p, cur)
-	opts := settingsOpts{panel: p}
-	if c.r.PostFormValue("action") == "test" {
-		err := h.svc.TestOrgChannelConfig(ctx, c.scope, ch.Kind, testConfig(ch, cur))
-		if applyPanelValidation(p, err) {
-			return h.orgAlertsTab(c, http.StatusUnprocessableEntity, "channels", opts)
-		}
-		if errors.Is(err, domain.ErrForbidden) {
-			return err
-		}
-		p.Note = testNote(err)
-		return h.orgAlertsTab(c, http.StatusOK, "channels", opts)
-	}
-	if len(p.Errors) > 0 {
-		return h.orgAlertsTab(c, http.StatusUnprocessableEntity, "channels", opts)
-	}
-	var err error
-	if cur == nil {
-		_, err = h.svc.CreateOrgChannel(ctx, c.scope, ch)
-	} else {
-		_, err = h.svc.UpdateOrgChannel(ctx, c.scope, id, ch)
-	}
-	if err != nil {
-		if applyPanelValidation(p, err) {
-			return h.orgAlertsTab(c, http.StatusUnprocessableEntity, "channels", opts)
-		}
-		if errors.Is(err, domain.ErrConflict) {
-			p.Errors["name"] = "A channel with this name exists."
-			return h.orgAlertsTab(c, http.StatusUnprocessableEntity, "channels", opts)
-		}
-		return err
-	}
-	return h.redirect(c, c.orgPath()+"/channels")
-}
-
-func (h *Web) deleteOrgChannel(c *reqCtx) error {
-	if err := h.svc.DeleteOrgChannel(c.r.Context(), c.scope, c.r.PathValue("id")); err != nil {
-		return err
-	}
-	return h.redirect(c, c.orgPath()+"/channels")
-}
-
-// testOrgChannel sends a test through a saved channel of the org and shows
-// the result under its row.
-func (h *Web) testOrgChannel(c *reqCtx) error {
-	id := c.r.PathValue("id")
-	err := h.svc.TestOrgChannel(c.r.Context(), c.scope, id)
-	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrForbidden) {
-		return err
-	}
-	return h.orgAlertsTab(c, http.StatusOK, "channels", settingsOpts{notes: map[string]*noteData{id: testNote(err)}})
-}
-
-func (h *Web) toggleOrgChannel(c *reqCtx) error {
-	ctx := c.r.Context()
-	ch, err := h.svc.OrgChannel(ctx, c.scope, c.r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	if _, err := h.svc.SetOrgChannelEnabled(ctx, c.scope, ch.ID, !ch.Enabled); err != nil {
-		return err
-	}
-	if c.htmx() {
-		return h.orgAlertsTab(c, http.StatusOK, "channels", settingsOpts{})
-	}
-	return h.redirect(c, c.orgPath()+"/channels")
 }
 
 // --- routes ---------------------------------------------------------------
