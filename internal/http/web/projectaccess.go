@@ -9,7 +9,6 @@ import (
 
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/http/web/ui"
-	"github.com/w4jnl/vink/internal/service"
 )
 
 // Project access on the members tab: roles in one project, beside the
@@ -31,17 +30,11 @@ func joinTarget(inv *domain.Invite) string {
 	return inv.OrgSlug + " / " + inv.ProjectSlug
 }
 
-// inProject and fromProject end an audit sentence about one project.
-func inProject(e service.AuditEntry) string {
-	if p := detailString(e.Detail, "project"); p != "" {
-		return " in project " + esc(p)
-	}
-	return ""
-}
-
-func fromProject(e service.AuditEntry) string {
-	if p := detailString(e.Detail, "project"); p != "" {
-		return " from project " + esc(p)
+// project ends a sentence about one project, like " in project shop"; it
+// is empty for the org.
+func (l auditLine) project(prep string) string {
+	if p := l.str("project"); p != "" {
+		return prep + " project " + p
 	}
 	return ""
 }

@@ -61,13 +61,39 @@ func validation(field, msg string) error {
 	return (&domain.ValidationError{Errors: []domain.FieldError{{Field: field, Msg: msg}}}).OrNil()
 }
 
+// applyFile brings the project to the file, section by section: channels
+// before the routes that name them, and what the file does not name last.
 func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File, o ApplyOptions, diff *apply.Diff) error {
+	if err := s.applyProject(ctx, sc, f.Project, diff); err != nil {
+		return err
+	}
+	channels, staleChannels, err := s.applyChannels(ctx, sc, f.Channels, diff)
+	if err != nil {
+		return err
+	}
+	staleRoutes, err := s.applyRoutes(ctx, sc, f.Routes, channels, diff)
+	if err != nil {
+		return err
+	}
+	if err := s.applyMaintenance(ctx, sc, f.Maintenance, diff); err != nil {
+		return err
+	}
+	if err := s.applyPages(ctx, sc, f.StatusPages, diff); err != nil {
+		return err
+	}
+	staleMonitors, err := s.applyMonitors(ctx, sc, f.Monitors, diff)
+	if err != nil || !o.Prune {
+		return err
+	}
+	return s.prune(ctx, sc, staleMonitors, staleRoutes, staleChannels, diff)
+}
+
+func (s *Service) applyProject(ctx context.Context, sc domain.Scope, p *apply.Project, diff *apply.Diff) error {
 	project, err := s.Project(ctx, sc)
 	if err != nil {
 		return err
 	}
-	// project
-	if p := f.Project; p != nil {
+	if p != nil {
 		if p.Slug != "" && p.Slug != project.Slug {
 			return validation("project.slug", fmt.Sprintf("the file is for %s, this project is %s", p.Slug, project.Slug))
 		}
@@ -87,23 +113,28 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 			diff.Unchanged = append(diff.Unchanged, "project "+project.Slug)
 		}
 	}
-	// channels
+	return nil
+}
+
+// applyChannels also returns the project's channels by name, for the
+// routes, and those the file does not name.
+func (s *Service) applyChannels(ctx context.Context, sc domain.Scope, file []apply.Channel, diff *apply.Diff) (byName map[string]*domain.Channel, stale []*domain.Channel, err error) {
 	channels, err := s.ListChannels(ctx, sc)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	byName := map[string]*domain.Channel{}
+	byName = map[string]*domain.Channel{}
 	for _, c := range channels {
 		byName[c.Name] = c
 	}
 	keep := map[string]bool{}
-	for i, c := range f.Channels {
+	for i, c := range file {
 		if c.Name == "" {
-			return validation(fmt.Sprintf("channels[%d].name", i), "must not be empty")
+			return nil, nil, validation(fmt.Sprintf("channels[%d].name", i), "must not be empty")
 		}
 		cfg, err := c.ConfigJSON()
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		enabled := c.Enabled == nil || *c.Enabled
 		want := &domain.Channel{Name: c.Name, Kind: domain.ChannelKind(c.Kind), Config: cfg, Enabled: enabled}
@@ -115,34 +146,44 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 				continue
 			}
 			if _, err := s.UpdateChannel(ctx, sc, cur.ID, want); err != nil {
-				return prefixField(err, fmt.Sprintf("channels[%d].", i))
+				return nil, nil, prefixField(err, fmt.Sprintf("channels[%d].", i))
 			}
 			diff.Updated = append(diff.Updated, label)
 			continue
 		}
 		created, err := s.CreateChannel(ctx, sc, want)
 		if err != nil {
-			return prefixField(err, fmt.Sprintf("channels[%d].", i))
+			return nil, nil, prefixField(err, fmt.Sprintf("channels[%d].", i))
 		}
 		byName[c.Name] = created
 		diff.Created = append(diff.Created, label)
 	}
-	// routes
+	for _, c := range channels {
+		if !keep[c.Name] {
+			stale = append(stale, c)
+		}
+	}
+	return byName, stale, nil
+}
+
+// applyRoutes returns the routes the file does not name; channels are the
+// project's by name.
+func (s *Service) applyRoutes(ctx context.Context, sc domain.Scope, file []apply.Route, channels map[string]*domain.Channel, diff *apply.Diff) (stale []*domain.Route, err error) {
 	routes, err := s.ListRoutes(ctx, sc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byKey := map[string]*domain.Route{}
 	for _, r := range routes {
 		byKey[routeKey(r.MatchTags, r.ChannelNames())] = r
 	}
-	keepRoutes := map[string]bool{}
-	for i, r := range f.Routes {
+	keep := map[string]bool{}
+	for i, r := range file {
 		ids := make([]string, 0, len(r.Channels))
 		for _, name := range r.Channels {
-			ch, ok := byName[name]
+			ch, ok := channels[name]
 			if !ok {
-				return validation(fmt.Sprintf("routes[%d].channels", i), "unknown channel "+name)
+				return nil, validation(fmt.Sprintf("routes[%d].channels", i), "unknown channel "+name)
 			}
 			ids = append(ids, ch.ID)
 		}
@@ -153,39 +194,47 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 		want := &domain.Route{MatchTags: domain.NormalizeTags(r.MatchTags), ChannelIDs: ids, On: on, RepeatEvery: r.RepeatEvery.Std(), Priority: r.Priority}
 		key := routeKey(want.MatchTags, r.Channels)
 		label := "route " + routeLabel(want.MatchTags, r.Channels)
-		keepRoutes[key] = true
+		keep[key] = true
 		if cur, ok := byKey[key]; ok {
 			if sameStates(cur.On, on) && cur.RepeatEvery == want.RepeatEvery && cur.Priority == want.Priority {
 				diff.Unchanged = append(diff.Unchanged, label)
 				continue
 			}
 			if _, err := s.UpdateRoute(ctx, sc, cur.ID, want); err != nil {
-				return prefixField(err, fmt.Sprintf("routes[%d].", i))
+				return nil, prefixField(err, fmt.Sprintf("routes[%d].", i))
 			}
 			diff.Updated = append(diff.Updated, label)
 			continue
 		}
 		if _, err := s.CreateRoute(ctx, sc, want); err != nil {
-			return prefixField(err, fmt.Sprintf("routes[%d].", i))
+			return nil, prefixField(err, fmt.Sprintf("routes[%d].", i))
 		}
 		diff.Created = append(diff.Created, label)
 	}
-	// maintenance windows
+	for _, r := range routes {
+		if !keep[routeKey(r.MatchTags, r.ChannelNames())] {
+			stale = append(stale, r)
+		}
+	}
+	return stale, nil
+}
+
+func (s *Service) applyMaintenance(ctx context.Context, sc domain.Scope, file []apply.Maintenance, diff *apply.Diff) error {
 	windows, err := s.ListMaintenance(ctx, sc)
 	if err != nil {
 		return err
 	}
-	winByName := map[string]*domain.Maintenance{}
+	byName := map[string]*domain.Maintenance{}
 	for _, w := range windows {
-		winByName[w.Name] = w
+		byName[w.Name] = w
 	}
-	for i, m := range f.Maintenance {
+	for i, m := range file {
 		want, err := m.ToDomain()
 		if err != nil {
 			return prefixField(err, fmt.Sprintf("maintenance[%d].", i))
 		}
 		label := "maintenance " + m.Name
-		if cur, ok := winByName[m.Name]; ok {
+		if cur, ok := byName[m.Name]; ok {
 			if want.Timezone == "" {
 				want.Timezone = cur.Timezone
 			}
@@ -206,21 +255,24 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 		}
 		diff.Created = append(diff.Created, label)
 	}
-	// status pages
+	return nil
+}
+
+func (s *Service) applyPages(ctx context.Context, sc domain.Scope, file []apply.StatusPage, diff *apply.Diff) error {
 	pages, err := s.ListStatusPages(ctx, sc)
 	if err != nil {
 		return err
 	}
-	pageBySlug := map[string]*domain.StatusPage{}
+	bySlug := map[string]*domain.StatusPage{}
 	for _, p := range pages {
-		pageBySlug[p.Slug] = p
+		bySlug[p.Slug] = p
 	}
-	for i, p := range f.StatusPages {
+	for i, p := range file {
 		want, password := p.ToDomain()
 		want.OrgID, want.ProjectID = sc.OrgID, sc.ProjectID // the owner decides the defaults
 		want.Normalize()
 		label := "page " + want.Slug
-		if cur, ok := pageBySlug[want.Slug]; ok {
+		if cur, ok := bySlug[want.Slug]; ok {
 			same := cur.Title == want.Title && sameTags(cur.MatchTags, want.MatchTags) && cur.CustomDomain == want.CustomDomain && cur.Public == want.Public &&
 				cur.Incidents == want.Incidents
 			if same && password == "" {
@@ -238,32 +290,36 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 		}
 		diff.Created = append(diff.Created, label)
 	}
-	// monitors
+	return nil
+}
+
+// applyMonitors returns the monitors the file does not name.
+func (s *Service) applyMonitors(ctx context.Context, sc domain.Scope, file []apply.Monitor, diff *apply.Diff) (stale []*domain.Monitor, err error) {
 	monitors, err := s.ListMonitors(ctx, sc, MonitorFilter{})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	monBySlug := map[string]*domain.Monitor{}
+	bySlug := map[string]*domain.Monitor{}
 	for _, m := range monitors {
-		monBySlug[m.Slug] = m
+		bySlug[m.Slug] = m
 	}
-	keepMonitors := map[string]bool{}
-	for i, m := range f.Monitors {
+	keep := map[string]bool{}
+	for i, m := range file {
 		want := m.ToDomain()
 		want.Slug = strings.TrimSpace(want.Slug)
 		if want.Name == "" {
 			want.Name = want.Slug
 		}
 		label := "monitor " + want.Slug
-		keepMonitors[want.Slug] = true
-		cur, ok := monBySlug[want.Slug]
+		keep[want.Slug] = true
+		cur, ok := bySlug[want.Slug]
 		switch {
 		case ok && cur.Kind != want.Kind:
 			if err := s.DeleteMonitor(ctx, sc, cur.Slug); err != nil {
-				return err
+				return nil, err
 			}
 			if _, err := s.CreateMonitor(ctx, sc, want); err != nil {
-				return prefixField(err, fmt.Sprintf("monitors[%d].", i))
+				return nil, prefixField(err, fmt.Sprintf("monitors[%d].", i))
 			}
 			diff.Recreated = append(diff.Recreated, label)
 		case ok:
@@ -274,42 +330,44 @@ func (s *Service) applyFile(ctx context.Context, sc domain.Scope, f *apply.File,
 				continue
 			}
 			if _, err := s.UpdateMonitor(ctx, sc, cur.Slug, want); err != nil {
-				return prefixField(err, fmt.Sprintf("monitors[%d].", i))
+				return nil, prefixField(err, fmt.Sprintf("monitors[%d].", i))
 			}
 			diff.Updated = append(diff.Updated, label)
 		default:
 			if _, err := s.CreateMonitor(ctx, sc, want); err != nil {
-				return prefixField(err, fmt.Sprintf("monitors[%d].", i))
+				return nil, prefixField(err, fmt.Sprintf("monitors[%d].", i))
 			}
 			diff.Created = append(diff.Created, label)
 		}
 	}
-	if !o.Prune {
-		return nil
-	}
 	for _, m := range monitors {
-		if !keepMonitors[m.Slug] {
-			if err := s.DeleteMonitor(ctx, sc, m.Slug); err != nil {
-				return err
-			}
-			diff.Deleted = append(diff.Deleted, "monitor "+m.Slug)
+		if !keep[m.Slug] {
+			stale = append(stale, m)
 		}
+	}
+	return stale, nil
+}
+
+// prune deletes what the file does not name. A route or channel that is
+// already gone is no error.
+func (s *Service) prune(ctx context.Context, sc domain.Scope, monitors []*domain.Monitor, routes []*domain.Route, channels []*domain.Channel, diff *apply.Diff) error {
+	for _, m := range monitors {
+		if err := s.DeleteMonitor(ctx, sc, m.Slug); err != nil {
+			return err
+		}
+		diff.Deleted = append(diff.Deleted, "monitor "+m.Slug)
 	}
 	for _, r := range routes {
-		if !keepRoutes[routeKey(r.MatchTags, r.ChannelNames())] {
-			if err := s.DeleteRoute(ctx, sc, r.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
-				return err
-			}
-			diff.Deleted = append(diff.Deleted, "route "+routeLabel(r.MatchTags, r.ChannelNames()))
+		if err := s.DeleteRoute(ctx, sc, r.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
 		}
+		diff.Deleted = append(diff.Deleted, "route "+routeLabel(r.MatchTags, r.ChannelNames()))
 	}
 	for _, c := range channels {
-		if !keep[c.Name] {
-			if err := s.DeleteChannel(ctx, sc, c.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
-				return err
-			}
-			diff.Deleted = append(diff.Deleted, "channel "+c.Name)
+		if err := s.DeleteChannel(ctx, sc, c.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
 		}
+		diff.Deleted = append(diff.Deleted, "channel "+c.Name)
 	}
 	return nil
 }

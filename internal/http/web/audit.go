@@ -1,11 +1,13 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/w4jnl/vink/internal/domain"
@@ -388,219 +390,236 @@ func detailList(d map[string]any, key string) []string {
 	return out
 }
 
+// auditLine is an entry as its sentence uses it: the target in <code>, the
+// target as plain text and the changed fields, all escaped.
+type auditLine struct {
+	service.AuditEntry
+	target, who, fields string
+	now                 time.Time
+}
+
+// str is a value of the detail, escaped.
+func (l auditLine) str(key string) string { return esc(detailString(l.Detail, key)) }
+
 // auditText turns an entry into the sentence of its row, the target in
 // <code>. Unknown actions fall back to "<action> <target>".
 func auditText(e service.AuditEntry, now time.Time) ui.HTML {
-	code := func(s string) string { return "<code>" + esc(s) + "</code>" }
-	target := code(e.Target)
-	who := esc(e.Target)
-	fields := strings.Join(detailList(e.Detail, "fields"), ", ")
-	kind, verb, _ := strings.Cut(e.Action, ".")
-	nouns := map[string]string{"monitor": "monitor", "channel": "channel", "route": "route", "page": "status page", "maintenance": "maintenance", "project": "project", "org": "org", "agent": "agent"}
-	if noun, ok := nouns[kind]; ok {
-		switch verb {
-		case "create":
-			if kind == "maintenance" {
-				return ui.HTML("scheduled maintenance " + target)
-			}
-			if kind == "agent" {
-				return ui.HTML("added agent " + target)
-			}
-			return ui.HTML("created " + noun + " " + target)
-		case "update":
-			if fields == "" {
-				return ui.HTML("changed " + noun + " " + target)
-			}
-			return ui.HTML("changed " + noun + " " + target + ": " + esc(fields))
-		case "delete":
-			return ui.HTML("deleted " + noun + " " + target)
-		case "pause":
-			return ui.HTML("paused " + target)
-		case "resume":
-			return ui.HTML("resumed " + target)
-		case "check":
-			return ui.HTML("ran a check on " + target)
-		case "end":
-			return ui.HTML("ended maintenance " + target + " early")
-		case "labels":
-			return ui.HTML("changed the labels of agent " + target)
-		case "revoke":
-			return ui.HTML("revoked agent " + target)
-		case "transfer":
-			return ui.HTML("transferred ownership to " + who)
-		}
-	}
-	switch e.Action {
-	case "apply":
-		var parts []string
-		for _, k := range []string{"created", "updated", "recreated", "deleted"} {
-			if n := detailInt(e.Detail, k); n > 0 {
-				parts = append(parts, strconv.Itoa(n)+" "+k)
-			}
-		}
-		if len(parts) == 0 {
-			parts = []string{"nothing changed"}
-		}
-		if detailBool(e.Detail, "project_created") {
-			parts = append([]string{"project created"}, parts...)
-		}
-		return ui.HTML("applied " + esc(e.Target) + ": " + esc(strings.Join(parts, ", ")))
-	case "pingkey.rotate":
-		if until, err := time.Parse(time.RFC3339, detailString(e.Detail, "old_key_until")); err == nil {
-			return ui.HTML("rotated the ping key of " + target + "; the old one works until " + esc(timefmt.In(until, now)))
-		}
-		return ui.HTML("rotated the ping key of " + target)
-	case "key.create", "orgkey.create":
-		noun := "API key"
-		if e.Action == "orgkey.create" {
-			noun = "org key"
-		}
-		if access := detailString(e.Detail, "access"); access != "" {
-			return ui.HTML("created " + noun + " " + target + " (" + esc(access) + ")")
-		}
-		return ui.HTML("created " + noun + " " + target)
-	case "key.revoke":
-		return ui.HTML("revoked API key " + target)
-	case "orgkey.revoke":
-		return ui.HTML("revoked org key " + target)
-	case "adminkey.create":
-		s := "created admin key " + target
-		if access := detailString(e.Detail, "access"); access != "" {
-			s += " (" + esc(access)
-			if exp, err := time.Parse(time.RFC3339, detailString(e.Detail, "expires_at")); err == nil {
-				s += ", expires " + esc(exp.UTC().Format("2 Jan 2006"))
-			}
-			s += ")"
-		}
-		return ui.HTML(s)
-	case "adminkey.revoke":
-		if reason := detailString(e.Detail, "reason"); reason != "" {
-			return ui.HTML("revoked admin key " + target + ": " + esc(reason))
-		}
-		return ui.HTML("revoked admin key " + target)
-	case "auth.roles":
-		if detailString(e.Detail, "to") == "vink" {
-			n := detailInt(e.Detail, "memberships")
-			return ui.HTML("set the roles of " + target + " in vink from now on; " + strconv.Itoa(n) + " " + pluralWord(n, "role") + " from groups became ordinary ones")
-		}
-		n := detailInt(e.Detail, "memberships_set_in_vink")
-		verbs := " stay and override them"
-		if n == 1 {
-			verbs = " stays and overrides them"
-		}
-		return ui.HTML("let the groups of " + target + " decide roles again; " + strconv.Itoa(n) + " " + pluralWord(n, "role") + " set in vink" + verbs)
-	case "member.role":
-		from, to := detailString(e.Detail, "from"), detailString(e.Detail, "to")
-		if from == "" {
-			return ui.HTML("added " + who + " as " + esc(to) + inProject(e))
-		}
-		return ui.HTML("changed the role of " + who + inProject(e) + ": " + esc(from) + " → " + esc(to))
-	case "member.remove":
-		return ui.HTML("removed " + who + fromProject(e))
-	case "invite.create":
-		return ui.HTML("invited " + who + " as " + esc(detailString(e.Detail, "role")) + inProject(e))
-	case "invite.accept":
-		return ui.HTML("joined as " + esc(detailString(e.Detail, "subject")) + " (" + esc(detailString(e.Detail, "role")) + inProject(e) + ") through the invite for " + who)
-	case "invite.revoke":
-		return ui.HTML("revoked the invite for " + who)
-	case "incident.ack":
-		return ui.HTML("acked the incident on " + target)
-	case "incident.note":
-		if note := detailString(e.Detail, "note"); note != "" {
-			return ui.HTML("wrote a note on the incident on " + target + ": " + esc(note))
-		}
-		return ui.HTML("cleared the note on the incident on " + target)
-	case "user.create":
-		if detailString(e.Detail, "invite") != "" {
-			return ui.HTML("created the account " + who + " from an invite")
-		}
-		return ui.HTML("created the account " + who)
-	case "user.password":
-		if detailBool(e.Detail, "via_link") {
-			return ui.HTML("set a new password through a reset link")
-		}
-		return ui.HTML("changed the password of " + who)
-	case "user.instance_admin":
-		why := ""
-		switch detailString(e.Detail, "source") {
-		case "config":
-			why = ", listed in instance_admins"
-		case "group", "groups":
-			why = ", by the provider’s groups"
-		}
-		if detailBool(e.Detail, "admin") {
-			return ui.HTML("made " + who + " instance admin" + why)
-		}
-		return ui.HTML("took instance admin from " + who + why)
-	case "user.disable":
-		return ui.HTML("disabled the account " + who)
-	case "user.enable":
-		return ui.HTML("enabled the account " + who)
-	case "user.totp_reset":
-		return ui.HTML("reset two-factor for " + who)
-	case "user.reset_link":
-		return ui.HTML("made a reset link for " + who)
-	case "user.signin":
-		s := "signed in " + esc(signInMethod(detailString(e.Detail, "method")))
-		if detailString(e.Detail, "method") == "recovery" {
-			s += "; " + strconv.Itoa(detailInt(e.Detail, "left")) + " left"
-		}
-		return ui.HTML(s)
-	case "user.source":
-		return ui.HTML("moved the account " + who + " from " + esc(detailString(e.Detail, "from")) + " to " + esc(detailString(e.Detail, "to")))
-	case "user.totp_on":
-		return ui.HTML("turned on two-factor sign-in")
-	case "user.totp_off":
-		return ui.HTML("turned off two-factor sign-in")
-	case "user.recovery_codes":
-		return ui.HTML("made a new set of recovery codes")
-	case "user.profile":
-		if fields != "" {
-			return ui.HTML("changed " + esc(fields) + " of the account " + who)
-		}
-		return ui.HTML("changed the account " + who)
-	case "user.signin_failed":
-		return ui.HTML("failed to sign in as " + who + " " + esc(signInMethod(detailString(e.Detail, "method"))))
-	case "user.signout":
-		if n := detailInt(e.Detail, "others"); n > 0 {
-			return ui.HTML("signed out " + strconv.Itoa(n) + " other " + pluralWord(n, "session"))
-		}
-		return ui.HTML("signed out")
+	l := auditLine{AuditEntry: e, target: "<code>" + esc(e.Target) + "</code>", who: esc(e.Target), fields: esc(strings.Join(detailList(e.Detail, "fields"), ", ")), now: now}
+	if text, ok := auditTexts()[e.Action]; ok {
+		return ui.HTML(text(l))
 	}
 	if e.Source == "event" {
-		reason := detailString(e.Detail, "reason")
-		from := detailString(e.Detail, "from")
-		var s string
-		switch strings.TrimPrefix(e.Action, "state.") {
-		case "down":
-			s = target + " went down"
-		case "up":
-			switch {
-			case from == "new":
-				s = target + " is up"
-			case detailInt(e.Detail, "after_ms") > 0:
-				s = target + " is up again after " + esc(timefmt.Span(time.Duration(detailInt(e.Detail, "after_ms"))*time.Millisecond))
-			default:
-				s = target + " is up again"
-			}
-			reason = ""
-		case "late":
-			s = target + " is late"
-		case "paused":
-			s = target + " was paused"
-			reason = ""
-		case "new":
-			s = target + " was reset"
-			reason = ""
-		default:
-			s = target + " went " + esc(strings.TrimPrefix(e.Action, "state."))
-		}
-		if reason != "" {
-			s += ": " + esc(reason)
-		}
-		return ui.HTML(s)
+		return ui.HTML(stateText(l))
 	}
-	return ui.HTML(esc(strings.ReplaceAll(e.Action, ".", " ")) + " " + target)
+	return ui.HTML(esc(strings.ReplaceAll(e.Action, ".", " ")) + " " + l.target)
+}
+
+// auditTexts holds the sentence of every action but the state flips. It is
+// built once and only read after that.
+var auditTexts = sync.OnceValue(func() map[string]func(l auditLine) string {
+	texts := map[string]func(l auditLine) string{}
+	for kind, noun := range map[string]string{"monitor": "monitor", "channel": "channel", "route": "route", "page": "status page", "maintenance": "maintenance", "project": "project", "org": "org", "agent": "agent"} {
+		texts[kind+".create"] = func(l auditLine) string { return "created " + noun + " " + l.target }
+		texts[kind+".update"] = func(l auditLine) string {
+			if l.fields == "" {
+				return "changed " + noun + " " + l.target
+			}
+			return "changed " + noun + " " + l.target + ": " + l.fields
+		}
+		texts[kind+".delete"] = func(l auditLine) string { return "deleted " + noun + " " + l.target }
+	}
+	maps.Copy(texts, map[string]func(l auditLine) string{
+		"monitor.pause":      func(l auditLine) string { return "paused " + l.target },
+		"monitor.resume":     func(l auditLine) string { return "resumed " + l.target },
+		"monitor.check":      func(l auditLine) string { return "ran a check on " + l.target },
+		"maintenance.create": func(l auditLine) string { return "scheduled maintenance " + l.target },
+		"maintenance.end":    func(l auditLine) string { return "ended maintenance " + l.target + " early" },
+		"org.transfer":       func(l auditLine) string { return "transferred ownership to " + l.who },
+		"agent.create":       func(l auditLine) string { return "added agent " + l.target },
+		"agent.labels":       func(l auditLine) string { return "changed the labels of agent " + l.target },
+		"agent.revoke":       func(l auditLine) string { return "revoked agent " + l.target },
+		"apply":              applyText,
+		"incident.ack":       func(l auditLine) string { return "acked the incident on " + l.target },
+		"incident.note": func(l auditLine) string {
+			if note := l.str("note"); note != "" {
+				return "wrote a note on the incident on " + l.target + ": " + note
+			}
+			return "cleared the note on the incident on " + l.target
+		},
+
+		"pingkey.rotate": func(l auditLine) string {
+			s := "rotated the ping key of " + l.target
+			if until, err := time.Parse(time.RFC3339, detailString(l.Detail, "old_key_until")); err == nil {
+				s += "; the old one works until " + esc(timefmt.In(until, l.now))
+			}
+			return s
+		},
+		"key.create":    func(l auditLine) string { return keyText("API key", l) },
+		"key.revoke":    func(l auditLine) string { return "revoked API key " + l.target },
+		"orgkey.create": func(l auditLine) string { return keyText("org key", l) },
+		"orgkey.revoke": func(l auditLine) string { return "revoked org key " + l.target },
+		// only admin keys carry an expiry
+		"adminkey.create": func(l auditLine) string { return keyText("admin key", l) },
+		"adminkey.revoke": func(l auditLine) string {
+			if reason := l.str("reason"); reason != "" {
+				return "revoked admin key " + l.target + ": " + reason
+			}
+			return "revoked admin key " + l.target
+		},
+
+		"auth.roles": rolesText,
+		"member.role": func(l auditLine) string {
+			from, to := l.str("from"), l.str("to")
+			if from == "" {
+				return "added " + l.who + " as " + to + l.project(" in")
+			}
+			return "changed the role of " + l.who + l.project(" in") + ": " + from + " → " + to
+		},
+		"member.remove": func(l auditLine) string { return "removed " + l.who + l.project(" from") },
+		"invite.create": func(l auditLine) string { return "invited " + l.who + " as " + l.str("role") + l.project(" in") },
+		"invite.accept": func(l auditLine) string {
+			return "joined as " + l.str("subject") + " (" + l.str("role") + l.project(" in") + ") through the invite for " + l.who
+		},
+		"invite.revoke": func(l auditLine) string { return "revoked the invite for " + l.who },
+
+		"user.create": func(l auditLine) string {
+			if l.str("invite") != "" {
+				return "created the account " + l.who + " from an invite"
+			}
+			return "created the account " + l.who
+		},
+		"user.password": func(l auditLine) string {
+			if detailBool(l.Detail, "via_link") {
+				return "set a new password through a reset link"
+			}
+			return "changed the password of " + l.who
+		},
+		"user.instance_admin": instanceAdminText,
+		"user.disable":        func(l auditLine) string { return "disabled the account " + l.who },
+		"user.enable":         func(l auditLine) string { return "enabled the account " + l.who },
+		"user.totp_reset":     func(l auditLine) string { return "reset two-factor for " + l.who },
+		"user.reset_link":     func(l auditLine) string { return "made a reset link for " + l.who },
+		"user.source": func(l auditLine) string {
+			return "moved the account " + l.who + " from " + l.str("from") + " to " + l.str("to")
+		},
+		"user.totp_on":        func(auditLine) string { return "turned on two-factor sign-in" },
+		"user.totp_off":       func(auditLine) string { return "turned off two-factor sign-in" },
+		"user.recovery_codes": func(auditLine) string { return "made a new set of recovery codes" },
+		"user.profile": func(l auditLine) string {
+			if l.fields != "" {
+				return "changed " + l.fields + " of the account " + l.who
+			}
+			return "changed the account " + l.who
+		},
+		"user.signin": func(l auditLine) string {
+			method := detailString(l.Detail, "method")
+			s := "signed in " + esc(signInMethod(method))
+			if method == "recovery" {
+				s += "; " + strconv.Itoa(detailInt(l.Detail, "left")) + " left"
+			}
+			return s
+		},
+		"user.signin_failed": func(l auditLine) string {
+			return "failed to sign in as " + l.who + " " + esc(signInMethod(detailString(l.Detail, "method")))
+		},
+		"user.signout": func(l auditLine) string {
+			if n := detailInt(l.Detail, "others"); n > 0 {
+				return "signed out " + strconv.Itoa(n) + " other " + pluralWord(n, "session")
+			}
+			return "signed out"
+		},
+	})
+	return texts
+})
+
+func applyText(l auditLine) string {
+	var parts []string
+	for _, k := range []string{"created", "updated", "recreated", "deleted"} {
+		if n := detailInt(l.Detail, k); n > 0 {
+			parts = append(parts, strconv.Itoa(n)+" "+k)
+		}
+	}
+	if len(parts) == 0 {
+		parts = []string{"nothing changed"}
+	}
+	if detailBool(l.Detail, "project_created") {
+		parts = append([]string{"project created"}, parts...)
+	}
+	return "applied " + l.who + ": " + strings.Join(parts, ", ")
+}
+
+// keyText is the sentence of a new key: its access, and when it expires.
+func keyText(noun string, l auditLine) string {
+	s := "created " + noun + " " + l.target
+	if access := l.str("access"); access != "" {
+		s += " (" + access
+		if exp, err := time.Parse(time.RFC3339, detailString(l.Detail, "expires_at")); err == nil {
+			s += ", expires " + esc(exp.UTC().Format("2 Jan 2006"))
+		}
+		s += ")"
+	}
+	return s
+}
+
+func rolesText(l auditLine) string {
+	if detailString(l.Detail, "to") == "vink" {
+		n := detailInt(l.Detail, "memberships")
+		return "set the roles of " + l.target + " in vink from now on; " + strconv.Itoa(n) + " " + pluralWord(n, "role") + " from groups became ordinary ones"
+	}
+	n := detailInt(l.Detail, "memberships_set_in_vink")
+	verbs := " stay and override them"
+	if n == 1 {
+		verbs = " stays and overrides them"
+	}
+	return "let the groups of " + l.target + " decide roles again; " + strconv.Itoa(n) + " " + pluralWord(n, "role") + " set in vink" + verbs
+}
+
+func instanceAdminText(l auditLine) string {
+	why := ""
+	switch detailString(l.Detail, "source") {
+	case "config":
+		why = ", listed in instance_admins"
+	case "group", "groups":
+		why = ", by the provider’s groups"
+	}
+	if detailBool(l.Detail, "admin") {
+		return "made " + l.who + " instance admin" + why
+	}
+	return "took instance admin from " + l.who + why
+}
+
+// stateText is the sentence of a state flip.
+func stateText(l auditLine) string {
+	reason := l.str("reason")
+	state := strings.TrimPrefix(l.Action, "state.")
+	s := l.target
+	switch state {
+	case "down":
+		s += " went down"
+	case "up":
+		s += " is up"
+		if ms := detailInt(l.Detail, "after_ms"); detailString(l.Detail, "from") != "new" {
+			s += " again"
+			if ms > 0 {
+				s += " after " + esc(timefmt.Span(time.Duration(ms)*time.Millisecond))
+			}
+		}
+		reason = ""
+	case "late":
+		s += " is late"
+	case "paused":
+		s += " was paused"
+		reason = ""
+	case "new":
+		s += " was reset"
+		reason = ""
+	default:
+		s += " went " + esc(state)
+	}
+	if reason != "" {
+		s += ": " + reason
+	}
+	return s
 }
 
 func pluralWord(n int, word string) string {

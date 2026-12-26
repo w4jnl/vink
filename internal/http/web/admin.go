@@ -173,7 +173,11 @@ func (h *Web) orgAdminTab(c *reqCtx) error {
 	case "pages":
 		return h.orgPagesList(c)
 	case "channels":
-		return h.orgChannelsList(c)
+		panel, err := h.orgChannels().panel(c)
+		if err != nil {
+			return err
+		}
+		return h.orgAlertsTab(c, http.StatusOK, "channels", settingsOpts{panel: panel})
 	case "routes":
 		return h.orgRoutesList(c)
 	}
