@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const channelFailures = `-- name: ChannelFailures :one
+SELECT COUNT(*) AS given_up, CAST(COALESCE(MIN(d.failed_at), 0) AS INTEGER) AS since
+FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.channel_id = ?3 AND d.failed_at > ?4
+`
+
+type ChannelFailuresParams struct {
+	OrgID     string
+	ProjectID *string
+	ChannelID string
+	After     *int64
+}
+
+type ChannelFailuresRow struct {
+	GivenUp int64
+	Since   int64
+}
+
+// tenancy: org
+// The alerts given up after a moment, and when the first of them was.
+func (q *Queries) ChannelFailures(ctx context.Context, arg ChannelFailuresParams) (ChannelFailuresRow, error) {
+	row := q.db.QueryRowContext(ctx, channelFailures,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.ChannelID,
+		arg.After,
+	)
+	var i ChannelFailuresRow
+	err := row.Scan(&i.GivenUp, &i.Since)
+	return i, err
+}
+
 const countPendingDeliveries = `-- name: CountPendingDeliveries :one
 SELECT COUNT(*) FROM deliveries WHERE delivered_at IS NULL AND failed_at IS NULL
 `
@@ -19,6 +51,35 @@ func (q *Queries) CountPendingDeliveries(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countUndelivered = `-- name: CountUndelivered :one
+SELECT COUNT(*) FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.failed_at >= ?3
+`
+
+type CountUndeliveredParams struct {
+	OrgID     string
+	ProjectID *string
+	Since     *int64
+}
+
+// tenancy: org
+func (q *Queries) CountUndelivered(ctx context.Context, arg CountUndeliveredParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUndelivered, arg.OrgID, arg.ProjectID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const dropDelivery = `-- name: DropDelivery :exec
+DELETE FROM deliveries WHERE id = ?
+`
+
+// tenancy: root (dispatcher: an alert for a channel that was switched off)
+func (q *Queries) DropDelivery(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, dropDelivery, id)
+	return err
 }
 
 const insertDelivery = `-- name: InsertDelivery :exec
@@ -92,37 +153,59 @@ func (q *Queries) LastDeliveryForRoute(ctx context.Context, arg LastDeliveryForR
 	return i, err
 }
 
+const lastFailedDelivery = `-- name: LastFailedDelivery :one
+SELECT d.id, d.event_id, d.channel_id, d.project_id, d.monitor_id, d.route_id, d.kind, d.repeat, d.attempt, d.next_attempt_at, d.delivered_at, d.failed_at, d.error, d.created_at FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.channel_id = ?3 AND d.failed_at IS NOT NULL
+ORDER BY d.failed_at DESC, d.id DESC
+LIMIT 1
+`
+
+type LastFailedDeliveryParams struct {
+	OrgID     string
+	ProjectID *string
+	ChannelID string
+}
+
+// tenancy: org
+func (q *Queries) LastFailedDelivery(ctx context.Context, arg LastFailedDeliveryParams) (Delivery, error) {
+	row := q.db.QueryRowContext(ctx, lastFailedDelivery, arg.OrgID, arg.ProjectID, arg.ChannelID)
+	var i Delivery
+	err := row.Scan(
+		&i.ID,
+		&i.EventID,
+		&i.ChannelID,
+		&i.ProjectID,
+		&i.MonitorID,
+		&i.RouteID,
+		&i.Kind,
+		&i.Repeat,
+		&i.Attempt,
+		&i.NextAttemptAt,
+		&i.DeliveredAt,
+		&i.FailedAt,
+		&i.Error,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lastSentForChannel = `-- name: LastSentForChannel :one
-SELECT CAST(COALESCE(MAX(delivered_at), 0) AS INTEGER) AS last_sent
-FROM deliveries WHERE project_id = ? AND channel_id = ? AND delivered_at IS NOT NULL
+SELECT CAST(COALESCE(MAX(d.delivered_at), 0) AS INTEGER) AS last_sent
+FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.channel_id = ?3 AND d.delivered_at IS NOT NULL
 `
 
 type LastSentForChannelParams struct {
-	ProjectID string
-	ChannelID string
-}
-
-func (q *Queries) LastSentForChannel(ctx context.Context, arg LastSentForChannelParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, lastSentForChannel, arg.ProjectID, arg.ChannelID)
-	var last_sent int64
-	err := row.Scan(&last_sent)
-	return last_sent, err
-}
-
-const lastSentForOrgChannel = `-- name: LastSentForOrgChannel :one
-SELECT CAST(COALESCE(MAX(d.delivered_at), 0) AS INTEGER) AS last_sent
-FROM deliveries d JOIN channels c ON c.id = d.channel_id
-WHERE c.org_id = ? AND c.project_id IS NULL AND d.channel_id = ? AND d.delivered_at IS NOT NULL
-`
-
-type LastSentForOrgChannelParams struct {
 	OrgID     string
+	ProjectID *string
 	ChannelID string
 }
 
-// tenancy: org (deliveries of an org channel span the org's projects)
-func (q *Queries) LastSentForOrgChannel(ctx context.Context, arg LastSentForOrgChannelParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, lastSentForOrgChannel, arg.OrgID, arg.ChannelID)
+// tenancy: org
+// Like the queries below it serves a project's channel (its project_id) and
+// a channel of the org itself (NULL: deliveries of any of its projects).
+func (q *Queries) LastSentForChannel(ctx context.Context, arg LastSentForChannelParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastSentForChannel, arg.OrgID, arg.ProjectID, arg.ChannelID)
 	var last_sent int64
 	err := row.Scan(&last_sent)
 	return last_sent, err
@@ -320,6 +403,126 @@ func (q *Queries) ListRecentDeliveries(ctx context.Context, arg ListRecentDelive
 			&i.CreatedAt,
 			&i.ChannelName,
 			&i.ChannelKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUndelivered = `-- name: ListUndelivered :many
+SELECT d.id, d.kind, d.failed_at, d.error, c.name AS channel_name, m.name AS monitor_name, m.slug AS monitor_slug, p.slug AS project_slug, p.name AS project_name
+FROM deliveries d
+JOIN channels c ON c.id = d.channel_id
+JOIN monitors m ON m.id = d.monitor_id AND m.project_id = d.project_id
+JOIN projects p ON p.id = d.project_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.failed_at >= ?3
+ORDER BY d.failed_at DESC, d.id DESC
+LIMIT ?4
+`
+
+type ListUndeliveredParams struct {
+	OrgID     string
+	ProjectID *string
+	Since     *int64
+	MaxRows   int64
+}
+
+type ListUndeliveredRow struct {
+	ID          string
+	Kind        string
+	FailedAt    *int64
+	Error       *string
+	ChannelName string
+	MonitorName string
+	MonitorSlug string
+	ProjectSlug string
+	ProjectName string
+}
+
+// tenancy: org
+func (q *Queries) ListUndelivered(ctx context.Context, arg ListUndeliveredParams) ([]ListUndeliveredRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUndelivered,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.Since,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUndeliveredRow
+	for rows.Next() {
+		var i ListUndeliveredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.FailedAt,
+			&i.Error,
+			&i.ChannelName,
+			&i.MonitorName,
+			&i.MonitorSlug,
+			&i.ProjectSlug,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingDeliveries = `-- name: ListWaitingDeliveries :many
+SELECT d.id, d.event_id, d.channel_id, d.project_id, d.monitor_id, d.route_id, d.kind, d.repeat, d.attempt, d.next_attempt_at, d.delivered_at, d.failed_at, d.error, d.created_at FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = ?1 AND c.project_id IS ?2 AND d.channel_id = ?3 AND d.delivered_at IS NULL AND d.failed_at IS NULL
+ORDER BY d.attempt DESC, d.next_attempt_at, d.id
+`
+
+type ListWaitingDeliveriesParams struct {
+	OrgID     string
+	ProjectID *string
+	ChannelID string
+}
+
+// tenancy: org
+func (q *Queries) ListWaitingDeliveries(ctx context.Context, arg ListWaitingDeliveriesParams) ([]Delivery, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingDeliveries, arg.OrgID, arg.ProjectID, arg.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Delivery
+	for rows.Next() {
+		var i Delivery
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.ChannelID,
+			&i.ProjectID,
+			&i.MonitorID,
+			&i.RouteID,
+			&i.Kind,
+			&i.Repeat,
+			&i.Attempt,
+			&i.NextAttemptAt,
+			&i.DeliveredAt,
+			&i.FailedAt,
+			&i.Error,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

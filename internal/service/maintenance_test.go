@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/domain"
 )
 
@@ -163,7 +164,7 @@ func TestRecoveryInsideMaintenanceIsSent(t *testing.T) {
 	ping(domain.SignalOK)
 	ping(domain.SignalFail)
 	ping(domain.SignalOK)
-	sent, err := f.svc.RecentDeliveries(ctx, f.member, 10)
+	sent, err := f.svc.DB().Read().ListRecentDeliveries(ctx, db.ListRecentDeliveriesParams{ProjectID: f.project.ID, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

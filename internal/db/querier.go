@@ -11,6 +11,9 @@ import (
 type Querier interface {
 	AckIncident(ctx context.Context, arg AckIncidentParams) (int64, error)
 	BumpLoginChallenge(ctx context.Context, id string) (int64, error)
+	// tenancy: org
+	// The alerts given up after a moment, and when the first of them was.
+	ChannelFailures(ctx context.Context, arg ChannelFailuresParams) (ChannelFailuresRow, error)
 	// tenancy: root (agent gateway)
 	ClearAgentMonitors(ctx context.Context, agentID *string) (int64, error)
 	// tenancy: root (a provider switched to roles set in vink: its group-derived
@@ -21,6 +24,9 @@ type Querier interface {
 	CountAgents(ctx context.Context, orgID string) (int64, error)
 	// tenancy: root (the service scopes by org_id and project_id)
 	CountAudit(ctx context.Context, arg CountAuditParams) (CountAuditRow, error)
+	// Channels that are on and gave up an alert after the last one that arrived
+	// and after the last test that worked.
+	CountFailingChannels(ctx context.Context, projectID *string) (int64, error)
 	// tenancy: root (roles set in vink held by a provider's users, which keep
 	// overriding groups after a switch back to groups)
 	CountLocalMembershipsOfSource(ctx context.Context, source string) (int64, error)
@@ -43,6 +49,8 @@ type Querier interface {
 	CountRoutesForChannel(ctx context.Context, arg CountRoutesForChannelParams) (int64, error)
 	// tenancy: root (the service scopes by org_id and project_id)
 	CountStateEvents(ctx context.Context, arg CountStateEventsParams) (int64, error)
+	// tenancy: org
+	CountUndelivered(ctx context.Context, arg CountUndeliveredParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error)
 	// Instance admin API keys belong to no org or project: every query here
@@ -102,6 +110,8 @@ type Querier interface {
 	DeleteSession(ctx context.Context, id string) error
 	DeleteStatusPage(ctx context.Context, arg DeleteStatusPageParams) (int64, error)
 	DeleteUserSessions(ctx context.Context, userID string) error
+	// tenancy: root (dispatcher: an alert for a channel that was switched off)
+	DropDelivery(ctx context.Context, id string) error
 	EnableUserTOTP(ctx context.Context, arg EnableUserTOTPParams) error
 	GetAPIKey(ctx context.Context, arg GetAPIKeyParams) (ApiKey, error)
 	// tenancy: root (re-checks a cached key on every use)
@@ -169,10 +179,13 @@ type Querier interface {
 	InsertRouteChannel(ctx context.Context, arg InsertRouteChannelParams) error
 	// tenancy: root (dispatcher, repeat_every)
 	LastDeliveryForRoute(ctx context.Context, arg LastDeliveryForRouteParams) (Delivery, error)
+	// tenancy: org
+	LastFailedDelivery(ctx context.Context, arg LastFailedDeliveryParams) (Delivery, error)
 	LastObservation(ctx context.Context, arg LastObservationParams) (Observation, error)
+	// tenancy: org
+	// Like the queries below it serves a project's channel (its project_id) and
+	// a channel of the org itself (NULL: deliveries of any of its projects).
 	LastSentForChannel(ctx context.Context, arg LastSentForChannelParams) (int64, error)
-	// tenancy: org (deliveries of an org channel span the org's projects)
-	LastSentForOrgChannel(ctx context.Context, arg LastSentForOrgChannelParams) (int64, error)
 	ListAPIKeys(ctx context.Context, projectID *string) ([]ApiKey, error)
 	// tenancy: root (bearer lookup establishes the scope)
 	ListAPIKeysByPrefix(ctx context.Context, prefix string) ([]ApiKey, error)
@@ -267,10 +280,14 @@ type Querier interface {
 	ListStatusPages(ctx context.Context, projectID *string) ([]StatusPage, error)
 	// tenancy: root (offline sweep)
 	ListUnassignedRemoteMonitors(ctx context.Context, updatedAt int64) ([]Monitor, error)
+	// tenancy: org
+	ListUndelivered(ctx context.Context, arg ListUndeliveredParams) ([]ListUndeliveredRow, error)
 	ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]Session, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	// tenancy: root (instance admin)
 	ListUsersWithSeen(ctx context.Context) ([]ListUsersWithSeenRow, error)
+	// tenancy: org
+	ListWaitingDeliveries(ctx context.Context, arg ListWaitingDeliveriesParams) ([]Delivery, error)
 	// tenancy: root (dispatcher)
 	MarkDeliveryDelivered(ctx context.Context, arg MarkDeliveryDeliveredParams) error
 	// tenancy: root (dispatcher)
@@ -294,6 +311,8 @@ type Querier interface {
 	RevokeOrgAPIKey(ctx context.Context, arg RevokeOrgAPIKeyParams) (int64, error)
 	RotatePingKey(ctx context.Context, arg RotatePingKeyParams) error
 	SetChannelEnabled(ctx context.Context, arg SetChannelEnabledParams) (Channel, error)
+	// tenancy: org (a project's channel, or with project_id NULL one of the org)
+	SetChannelTestedOk(ctx context.Context, arg SetChannelTestedOkParams) error
 	SetIncidentNote(ctx context.Context, arg SetIncidentNoteParams) (int64, error)
 	SetInstanceAdmin(ctx context.Context, arg SetInstanceAdminParams) (int64, error)
 	// tenancy: root (instance facts)

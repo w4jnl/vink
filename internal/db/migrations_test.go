@@ -119,7 +119,7 @@ func TestRollbackAndDump(t *testing.T) {
 		t.Errorf("dump missing the org channels and routes migration:\n%s", s)
 	}
 	// rolling back walks the migrations newest first, down to nothing
-	for _, want := range []string{"20261209000000", "20261009000000", "20261007000000", "20261006000000", "20261005000000", "20261004000000", "20261003000000", "20261002000000", "20261001000000", "20260930000000", "20260927000000"} {
+	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000", "20261005000000", "20261004000000", "20261003000000", "20261002000000", "20261001000000", "20260930000000", "20260927000000"} {
 		v, err := Rollback(ctx, d.Writer, quiet())
 		if err != nil {
 			t.Fatal(err)
@@ -149,7 +149,7 @@ func TestOrgStatusPagesMigration(t *testing.T) {
 	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"20261209000000", "20261009000000", "20261007000000", "20261006000000"} {
+	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000", "20261007000000", "20261006000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -176,7 +176,7 @@ func TestOrgStatusPagesMigration(t *testing.T) {
 	if _, err := d.Writer.ExecContext(ctx, `INSERT INTO status_pages (id, org_id, project_id, slug, title, group_by, created_at, updated_at) VALUES ('bad', 'o', 'p', 'bad', 'Bad', 'project', 0, 0)`); err == nil {
 		t.Error("a project page grouped by project must be refused")
 	}
-	for range 4 {
+	for range 5 {
 		if _, err := Rollback(ctx, d.Writer, quiet()); err != nil {
 			t.Fatal(err)
 		}
@@ -196,7 +196,7 @@ func TestOrgChannelsRoutesMigration(t *testing.T) {
 	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"20261209000000", "20261009000000"} {
+	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -232,7 +232,7 @@ func TestOrgChannelsRoutesMigration(t *testing.T) {
 	}
 	exec(`INSERT INTO org_routes (id, org_id, projects, created_at, updated_at) VALUES ('or', 'o', '["p"]', 0, 0)`)
 	exec(`INSERT INTO org_route_channels (route_id, channel_id, org_id) VALUES ('or', 'oc', 'o')`)
-	for _, want := range []string{"20261209000000", "20261009000000"} {
+	for _, want := range []string{"20261226000000", "20261209000000", "20261009000000"} {
 		if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != want {
 			t.Fatalf("rollback: %s %v, want %s", v, err, want)
 		}
@@ -335,5 +335,46 @@ func TestTxCommitsAndRollsBack(t *testing.T) {
 	})
 	if !IsUniqueViolation(err) {
 		t.Errorf("expected unique violation, got %v", err)
+	}
+}
+
+// TestChannelHealthMigration: stored errors lose the address, which can be
+// a secret, and alerts of switched-off channels are no failures any more.
+func TestChannelHealthMigration(t *testing.T) {
+	d := openTemp(t)
+	ctx := context.Background()
+	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := Rollback(ctx, d.Writer, quiet()); err != nil || v != "20261226000000" {
+		t.Fatalf("rollback: %s %v", v, err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := d.Writer.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`INSERT INTO orgs (id, slug, name, created_at) VALUES ('o', 'o', 'O', 0)`)
+	exec(`INSERT INTO projects (id, org_id, slug, name, ping_key, created_at) VALUES ('p', 'o', 'p', 'P', 'k', 0)`)
+	exec(`INSERT INTO channels (id, project_id, org_id, name, kind, config, created_at, updated_at) VALUES ('c', 'p', 'o', 'chat', 'slackhook', '{}', 0, 0)`)
+	exec(`INSERT INTO monitors (id, org_id, project_id, slug, name, kind, spec, state_since, base_at, created_at, updated_at) VALUES ('m', 'o', 'p', 'm', 'M', 'heartbeat', '{}', 0, 0, 0, 0)`)
+	exec(`INSERT INTO events (id, monitor_id, project_id, at, from_state, to_state, reason) VALUES ('e', 'm', 'p', 0, 'up', 'down', '')`)
+	for id, msg := range map[string]string{
+		"off":   "channel is disabled",
+		"away":  `Post "https://hooks.example.com/services/T/B/secret": dial tcp: no such host`,
+		"reply": `webhook returned 503: see "http://x": bad`,
+	} {
+		exec(`INSERT INTO deliveries (id, event_id, channel_id, project_id, monitor_id, kind, next_attempt_at, failed_at, error, created_at) VALUES (?, 'e', 'c', 'p', 'm', 'down', 0, 1, ?, 0)`, id, msg)
+	}
+	if _, err := Migrate(ctx, d.Writer, quiet()); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := d.Reader.QueryRowContext(ctx, `SELECT group_concat(id || '=' || error, '|') FROM (SELECT id, error FROM deliveries ORDER BY id)`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := `away=dial tcp: no such host|reply=webhook returned 503: see "http://x": bad`; got != want {
+		t.Fatalf("deliveries: %s, want %s", got, want)
 	}
 }

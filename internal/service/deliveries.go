@@ -61,6 +61,11 @@ func (s *Service) FailDelivery(ctx context.Context, id string, attempt int, now 
 	return s.db.Write().MarkDeliveryFailed(ctx, db.MarkDeliveryFailedParams{Attempt: int64(attempt), FailedAt: ptri(domain.Millis(now)), Error: ptrs(errMsg), ID: id})
 }
 
+// DropDelivery forgets a queued alert.
+func (s *Service) DropDelivery(ctx context.Context, id string) error {
+	return s.db.Write().DropDelivery(ctx, id)
+}
+
 // Deliver builds the notification for a delivery and sends it through the
 // channel's notifier.
 func (s *Service) Deliver(ctx context.Context, d domain.Delivery) error {
@@ -72,7 +77,7 @@ func (s *Service) Deliver(ctx context.Context, d domain.Delivery) error {
 		return err
 	}
 	if !ch.Enabled {
-		return errChannelDisabled
+		return domain.ErrChannelOff
 	}
 	n, err := s.BuildNotification(ctx, d)
 	if err != nil {
@@ -90,8 +95,6 @@ func (s *Service) Deliver(ctx context.Context, d domain.Delivery) error {
 	s.log.Info("notification sent", "project_id", d.ProjectID, "channel", ch.Name, "kind", ch.Kind, "event", n.Kind(), "monitor", n.Monitor.Slug, "repeat", d.Repeat)
 	return nil
 }
-
-var errChannelDisabled = errors.New("channel is disabled")
 
 // BuildNotification assembles event, monitor, project, incident and links.
 func (s *Service) BuildNotification(ctx context.Context, d domain.Delivery) (*notify.Notification, error) {
@@ -249,20 +252,16 @@ func (s *Service) TestChannel(ctx context.Context, sc domain.Scope, id string) e
 	if err != nil {
 		return err
 	}
-	return s.TestChannelConfig(ctx, sc, ch.Kind, ch.Config)
+	if err := s.TestChannelConfig(ctx, sc, ch.Kind, ch.Config); err != nil {
+		return err
+	}
+	return s.testedOK(ctx, ch)
 }
 
-// LastSentForChannel returns when a channel last delivered, or nil.
-func (s *Service) LastSentForChannel(ctx context.Context, sc domain.Scope, channelID string) (*time.Time, error) {
-	if err := requireProject(sc); err != nil {
-		return nil, err
-	}
-	ms, err := s.db.Read().LastSentForChannel(ctx, db.LastSentForChannelParams{ProjectID: sc.ProjectID, ChannelID: channelID})
-	if err != nil || ms == 0 {
-		return nil, err
-	}
-	t := domain.FromMillis(ms)
-	return &t, nil
+// testedOK records that a test through a saved channel worked, which ends
+// a run of failed alerts the way an alert that arrives does.
+func (s *Service) testedOK(ctx context.Context, ch *domain.Channel) error {
+	return s.db.Write().SetChannelTestedOk(ctx, db.SetChannelTestedOkParams{TestedOkAt: ptri(domain.Millis(s.now())), OrgID: ch.OrgID, ProjectID: ptrs(ch.ProjectID), ID: ch.ID})
 }
 
 // TestChannelConfig sends a synthetic notification through an unsaved
@@ -296,24 +295,97 @@ func (s *Service) TestChannelConfig(ctx context.Context, sc domain.Scope, kind d
 	return s.notifier.Send(ctx, kind, cfg, n)
 }
 
-// RecentDeliveries lists the project's latest outbox rows with channel names.
-func (s *Service) RecentDeliveries(ctx context.Context, sc domain.Scope, limit int) ([]domain.Delivery, error) {
-	if err := requireProject(sc); err != nil {
-		return nil, err
+// alertsReader checks that sc may see the alerts of its own channels: those
+// of its project, or without a project those of the org, for its admins. It
+// returns the project_id the channels carry.
+func alertsReader(sc domain.Scope) (*string, error) {
+	if sc.ProjectID != "" {
+		return &sc.ProjectID, requireProject(sc)
 	}
-	if limit <= 0 {
-		limit = 50
-	}
-	rows, err := s.db.Read().ListRecentDeliveries(ctx, db.ListRecentDeliveriesParams{ProjectID: sc.ProjectID, Limit: int64(limit)})
+	return nil, requireOrgAdmin(sc)
+}
+
+// ChannelHealth says whether the alerts of a channel in scope arrive. A
+// channel that is off is never failing.
+func (s *Service) ChannelHealth(ctx context.Context, sc domain.Scope, ch *domain.Channel) (domain.ChannelHealth, error) {
+	var h domain.ChannelHealth
+	project, err := alertsReader(sc)
 	if err != nil {
-		return nil, err
+		return h, err
 	}
-	out := make([]domain.Delivery, 0, len(rows))
+	q := s.db.Read()
+	sent, err := q.LastSentForChannel(ctx, db.LastSentForChannelParams{OrgID: sc.OrgID, ProjectID: project, ChannelID: ch.ID})
+	if err != nil {
+		return h, err
+	}
+	if sent > 0 {
+		t := domain.FromMillis(sent)
+		h.LastSent = &t
+	}
+	if !ch.Enabled {
+		return h, nil
+	}
+	fine := sent
+	if ch.TestedOKAt != nil {
+		fine = max(fine, domain.Millis(*ch.TestedOKAt))
+	}
+	lost, err := q.ChannelFailures(ctx, db.ChannelFailuresParams{OrgID: sc.OrgID, ProjectID: project, ChannelID: ch.ID, After: &fine})
+	if err != nil {
+		return h, err
+	}
+	if lost.GivenUp > 0 {
+		last, err := q.LastFailedDelivery(ctx, db.LastFailedDeliveryParams{OrgID: sc.OrgID, ProjectID: project, ChannelID: ch.ID})
+		if err != nil {
+			return h, err
+		}
+		h.GivenUp, h.Since, h.Error = int(lost.GivenUp), domain.FromMillis(lost.Since), strp(last.Error)
+	}
+	// the one tried most often comes first
+	waiting, err := q.ListWaitingDeliveries(ctx, db.ListWaitingDeliveriesParams{OrgID: sc.OrgID, ProjectID: project, ChannelID: ch.ID})
+	if err != nil {
+		return h, err
+	}
+	if len(waiting) > 0 && waiting[0].Attempt > 0 {
+		w := waiting[0]
+		h.Waiting, h.Attempts, h.NextAttempt = len(waiting), int(w.Attempt), domain.FromMillis(w.NextAttemptAt)
+		if h.Error == "" {
+			h.Error = strp(w.Error)
+		}
+	}
+	return h, nil
+}
+
+// FailingChannels counts the project's channels whose alerts do not arrive.
+func (s *Service) FailingChannels(ctx context.Context, sc domain.Scope) (int, error) {
+	if err := requireProject(sc); err != nil {
+		return 0, err
+	}
+	n, err := s.db.Read().CountFailingChannels(ctx, &sc.ProjectID)
+	return int(n), err
+}
+
+// ListUndelivered lists the alerts given up since a moment on the channels
+// in scope, newest first and at most limit, and counts them all.
+func (s *Service) ListUndelivered(ctx context.Context, sc domain.Scope, since time.Time, limit int) ([]domain.Undelivered, int, error) {
+	project, err := alertsReader(sc)
+	if err != nil {
+		return nil, 0, err
+	}
+	from := ptri(domain.Millis(since))
+	rows, err := s.db.Read().ListUndelivered(ctx, db.ListUndeliveredParams{OrgID: sc.OrgID, ProjectID: project, Since: from, MaxRows: int64(limit)})
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.Undelivered, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, deliveryFromRow(db.Delivery{
-			ID: r.ID, EventID: r.EventID, ChannelID: r.ChannelID, ProjectID: r.ProjectID, MonitorID: r.MonitorID, RouteID: r.RouteID, Kind: r.Kind, Repeat: r.Repeat,
-			Attempt: r.Attempt, NextAttemptAt: r.NextAttemptAt, DeliveredAt: r.DeliveredAt, FailedAt: r.FailedAt, Error: r.Error, CreatedAt: r.CreatedAt,
-		}))
+		out = append(out, domain.Undelivered{
+			ID: r.ID, Kind: r.Kind, Error: strp(r.Error), Channel: r.ChannelName, MonitorName: r.MonitorName, MonitorSlug: r.MonitorSlug,
+			ProjectName: r.ProjectName, ProjectSlug: r.ProjectSlug, FailedAt: *domain.FromMillisPtr(r.FailedAt),
+		})
 	}
-	return out, nil
+	if len(out) < limit {
+		return out, len(out), nil
+	}
+	n, err := s.db.Read().CountUndelivered(ctx, db.CountUndeliveredParams{OrgID: sc.OrgID, ProjectID: project, Since: from})
+	return out, int(n), err
 }

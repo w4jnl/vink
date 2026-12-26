@@ -302,6 +302,19 @@ components:
             id: {type: string}
             created_at: {type: string, format: date-time}
             updated_at: {type: string, format: date-time}
+            delivery: {$ref: "#/components/schemas/ChannelDelivery"}
+    ChannelDelivery:
+      type: object
+      description: Whether the channel's alerts arrive. A channel that is off is always ok.
+      properties:
+        state: {type: string, enum: [ok, retrying, failing], description: "retrying: an alert waits for its next attempt. failing: alerts were given up after 6 attempts and nothing arrived since, no alert and no test."}
+        last_sent_at: {type: string, format: date-time}
+        given_up: {type: integer, description: Alerts given up since the last one that arrived or the last test that worked.}
+        failing_since: {type: string, format: date-time}
+        waiting: {type: integer, description: Queued alerts while one is being retried.}
+        attempts: {type: integer, description: How often the one being retried was tried.}
+        next_attempt_at: {type: string, format: date-time}
+        last_error: {type: string}
     RouteIn:
       type: object
       required: [channels]

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/w4jnl/vink/internal/db"
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/engine"
 	"github.com/w4jnl/vink/internal/notify"
@@ -143,7 +144,7 @@ func TestDownToWebhookThroughDispatcher(t *testing.T) {
 	if sent != 1 || rc.last()["event"] != "up" {
 		t.Fatalf("up: sent=%d last=%v", sent, rc.last())
 	}
-	recent, _ := f.svc.RecentDeliveries(ctx, f.member, 10)
+	recent, _ := f.svc.DB().Read().ListRecentDeliveries(ctx, db.ListRecentDeliveriesParams{ProjectID: f.project.ID, Limit: 10})
 	if len(recent) != 4 {
 		t.Fatalf("recent deliveries: %d", len(recent))
 	}
@@ -275,15 +276,15 @@ func TestDeliveryFailureBackoffAndDisabledChannel(t *testing.T) {
 	if len(due) != 1 || due[0].Attempt != 1 || !strings.Contains(due[0].Error, "503") {
 		t.Fatalf("rescheduled row: %+v", due)
 	}
-	// disabling the channel makes the delivery fail with a clear error
+	// an alert whose channel was switched off is dropped
 	if _, err := f.svc.UpdateChannel(ctx, f.member, ch.ID, &domain.Channel{Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	f.clock.Add(time.Minute)
 	_, _, _ = disp.RunOnce(ctx)
 	due, _ = f.svc.DueDeliveries(ctx, ch.ID, f.clock.Now().Add(3*time.Minute), 10)
-	if len(due) != 1 || !strings.Contains(due[0].Error, "disabled") {
-		t.Fatalf("disabled channel: %+v", due)
+	if len(due) != 0 || rc.count() != 1 {
+		t.Fatalf("disabled channel: %+v, %d posts", due, rc.count())
 	}
 }
 

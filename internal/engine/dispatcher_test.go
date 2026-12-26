@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -111,6 +112,13 @@ func (f *fakeSender) FailDelivery(_ context.Context, id string, attempt int, now
 	r := f.row(id)
 	r.FailedAt, r.Attempt, r.Error = &now, attempt, msg
 	f.failed[id] = msg
+	return nil
+}
+
+func (f *fakeSender) DropDelivery(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rows = slices.DeleteFunc(f.rows, func(d domain.Delivery) bool { return d.ID == id })
 	return nil
 }
 

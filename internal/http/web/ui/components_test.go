@@ -110,6 +110,9 @@ func render(t *testing.T, c goldenCase) string {
 		if v, ok := p["incidents"].(float64); ok {
 			tp.Incidents = int(v)
 		}
+		if v, ok := p["failing"].(float64); ok {
+			tp.Failing = int(v)
+		}
 		if h, ok := p["hrefs"].(map[string]any); ok {
 			tp.Hrefs = map[string]string{}
 			for k, v := range h {

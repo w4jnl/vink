@@ -655,6 +655,7 @@ type TopBarProps struct {
 	Project   string
 	Section   string // monitors (default), incidents, settings, none, org
 	Incidents int
+	Failing   int // channels whose alerts do not arrive
 	User      string
 	Hrefs     map[string]string // home, monitors, incidents, settings
 	Menu      HTML
@@ -705,7 +706,15 @@ func TopNav(p TopBarProps) HTML {
 		n := strconv.Itoa(p.Incidents)
 		count = `<span class="vk-top__count" title="` + n + ` open">` + string(Glyph("down", "")) + n + `</span>`
 	}
-	return HTML(`<nav class="vk-top__nav" aria-label="Project">` + link("monitors", "Monitors", base, "") + link("incidents", "Incidents", base+"/incidents", count) + link("settings", "Settings", base+"/settings/channels", "") + `</nav>`)
+	failing := ""
+	if p.Failing > 0 {
+		n, are := strconv.Itoa(p.Failing), " channels are"
+		if p.Failing == 1 {
+			are = " channel is"
+		}
+		failing = `<span class="vk-top__count" title="` + n + are + ` failing">` + string(Glyph("down", "")) + n + `</span>`
+	}
+	return HTML(`<nav class="vk-top__nav" aria-label="Project">` + link("monitors", "Monitors", base, "") + link("incidents", "Incidents", base+"/incidents", count) + link("settings", "Settings", base+"/settings/channels", failing) + `</nav>`)
 }
 
 // TopBar renders the header.

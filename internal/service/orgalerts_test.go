@@ -120,7 +120,7 @@ func TestOrgChannelsAndRoutes(t *testing.T) {
 	if org.count() != 1 || own.count() != 1 || org.last()["event"] != "down" {
 		t.Fatalf("prod: org=%d own=%d %v", org.count(), own.count(), org.last())
 	}
-	if last, _ := f.svc.LastSentForOrgChannel(ctx, orgSc, ch.ID); last == nil {
+	if h, _ := f.svc.ChannelHealth(ctx, orgSc, ch); h.LastSent == nil {
 		t.Fatal("no last sent for the org channel")
 	}
 	// lab's untagged monitor: the lab-only route

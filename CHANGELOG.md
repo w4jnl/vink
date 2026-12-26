@@ -4,6 +4,18 @@ User-facing changes per release, newest first. `scripts/release.sh` refuses to t
 that has no section here and uses the section as the GitHub release notes, so every release
 updates this file first. Dates are the tag dates.
 
+## Unreleased
+
+- **Failed alerts are visible.** A channel that does not deliver says so on the Channels tab, with
+  the last error, and the Settings link counts such channels. An alert that waits for another try
+  shows too, and a list names the alerts given up in the last 7 days. A passed test clears the
+  warning. Org channels show the same in the org settings, and channels in the API have a
+  `delivery` field.
+- **Security: errors of a channel no longer contain its secrets.** The address of a Slack-style
+  webhook is its secret, and it ended up in the log and the database when the target was away.
+  The upgrade cleans the stored errors; replace the webhook if others can read old logs.
+- Alerts still queued for a channel you switch off are dropped instead of retried for hours.
+
 ## 0.5.0 (2026-12-25)
 
 - **`vink uptime --watch`** keeps the status view on screen and refreshes it every 30 seconds

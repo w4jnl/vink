@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/w4jnl/vink/internal/domain"
 	"github.com/w4jnl/vink/internal/http/web/ui"
@@ -19,6 +18,7 @@ type orgAlertsData struct {
 	adminData
 	Panel    *panelData
 	Channels []channelRow
+	Lost     *lostAlerts
 	Routes   []routeRow
 }
 
@@ -41,9 +41,9 @@ func (h *Web) orgAlertsTab(c *reqCtx, status int, tab string, o settingsOpts) er
 		if err != nil {
 			return err
 		}
-		d.Channels = channelRows(c, ad.TabPath, channels, routes, o.notes, func(id string) (*time.Time, error) {
-			return h.svc.LastSentForOrgChannel(ctx, c.scope, id)
-		})
+		if d.Channels, d.Lost, err = h.channelsView(c, ad.TabPath, channels, routes, o.notes, h.orgLocation(c)); err != nil {
+			return err
+		}
 	case "routes":
 		projects, err := h.svc.ListProjects(ctx, c.scope)
 		if err != nil {

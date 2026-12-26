@@ -31,6 +31,23 @@ type channelRow struct {
 	Note          *noteData
 }
 
+// lostAlerts is the "Not delivered" list below the channels.
+type lostAlerts struct {
+	Count string
+	Rows  []lostRow
+}
+
+type lostRow struct {
+	Name, Href, Sub string
+	Cells           []ui.Cell
+}
+
+// Undelivered alerts are listed for a week, a page of them at most.
+const (
+	lostWindow = 7 * 24 * time.Hour
+	lostLimit  = 20
+)
+
 type routeRow struct {
 	ID, Lead, Sub string
 	TitleHTML     ui.HTML
@@ -76,6 +93,7 @@ type settingsData struct {
 	Tabs             []ui.Tab
 	Lede, ComingSoon string
 	Channels         []channelRow
+	Lost             *lostAlerts
 	Routes           []routeRow
 	Windows          []windowRow
 	Pages            []pageRow
@@ -93,8 +111,10 @@ type settingsData struct {
 }
 
 // settingsOpts carries what a request adds to a tab: an open panel, the
-// notes under rows, a freshly created key.
+// notes under rows, a freshly created key. nav sends the section links
+// along with a swapped tab, for an action that changes their badges.
 type settingsOpts struct {
+	nav     bool
 	panel   *panelData
 	notes   map[string]*noteData
 	newKey  string
@@ -212,9 +232,9 @@ func (h *Web) settingsData(c *reqCtx, tabName string, o settingsOpts) (settingsD
 	}
 	switch tabName {
 	case "channels":
-		d.Channels = channelRows(c, d.TabPath, channels, routes, o.notes, func(id string) (*time.Time, error) {
-			return h.svc.LastSentForChannel(ctx, c.scope, id)
-		})
+		if d.Channels, d.Lost, err = h.channelsView(c, d.TabPath, channels, routes, o.notes, loc); err != nil {
+			return d, err
+		}
 	case "routes":
 		d.Routes = routeRows(d.TabPath, routes, nil)
 	case "keys":
@@ -290,9 +310,11 @@ func channelSummary(ch *domain.Channel) string {
 	return ""
 }
 
-// channelRows lists channels with their switch, how many of routes use
-// each and when it last sent; root is the channels tab.
-func channelRows(c *reqCtx, root string, channels []*domain.Channel, routes []*domain.Route, notes map[string]*noteData, lastSent func(id string) (*time.Time, error)) []channelRow {
+// channelsView lists channels with their switch, how many of routes use
+// each, when it last sent and what is wrong with it, and the alerts that
+// were given up; root is the channels tab.
+func (h *Web) channelsView(c *reqCtx, root string, channels []*domain.Channel, routes []*domain.Route, notes map[string]*noteData, loc *time.Location) ([]channelRow, *lostAlerts, error) {
+	ctx := c.r.Context()
 	routeCount := map[string]int{}
 	for _, r := range routes {
 		for _, rc := range r.Channels {
@@ -304,15 +326,67 @@ func channelRows(c *reqCtx, root string, channels []*domain.Channel, routes []*d
 		row := channelRow{ID: ch.ID, Name: ch.Name, Sub: string(ch.Kind) + " · " + channelSummary(ch), Enabled: ch.Enabled, Note: notes[ch.ID]}
 		sw := ui.Switch(ch.Enabled, ch.Name+" enabled", ui.Attr("hx-post", root+"/"+ch.ID+"/toggle")+ui.Attr("hx-target", "#tab"))
 		sent := "never sent"
-		if last, err := lastSent(ch.ID); err == nil && last != nil {
-			sent = "sent " + view.Ago(*last, c.now)
+		health, err := h.svc.ChannelHealth(ctx, c.scope, ch)
+		if err != nil {
+			return nil, nil, err
+		}
+		if health.LastSent != nil {
+			sent = "sent " + view.Ago(*health.LastSent, c.now)
+		}
+		if row.Note == nil {
+			row.Note = healthNote(health, c.now, loc)
 		}
 		row.Cells = []ui.Cell{{HTML: sw, Size: "s"}, {Text: plural(routeCount[ch.ID], "route")}, {Text: sent, Mono: true}}
 		row.Actions = postForm(c, root+"/"+ch.ID+"/test", true, ui.Button(ui.ButtonProps{Label: "Test", Type: "submit"})) +
 			ui.Button(ui.ButtonProps{Label: "Edit", Href: root + "?edit=" + url.QueryEscape(ch.ID)})
 		rows = append(rows, row)
 	}
-	return rows
+	lost, n, err := h.svc.ListUndelivered(ctx, c.scope, c.now.Add(-lostWindow), lostLimit)
+	if err != nil || n == 0 {
+		return rows, nil, err
+	}
+	l := &lostAlerts{Count: strconv.Itoa(n) + " in the last 7 days"}
+	if n > len(lost) {
+		l.Count += " · the latest " + strconv.Itoa(len(lost))
+	}
+	for _, u := range lost {
+		row := lostRow{Name: u.MonitorName, Href: c.href("/o/" + c.org.Slug + "/p/" + u.ProjectSlug + "/m/" + u.MonitorSlug), Sub: u.Error}
+		if row.Name == "" {
+			row.Name = u.MonitorSlug
+		}
+		if c.project == nil {
+			row.Sub = u.ProjectName + " · " + u.Error
+		}
+		row.Cells = []ui.Cell{{HTML: ui.StateBadge(ui.StateBadgeProps{State: u.Kind}), Size: "s"}, {Text: u.Channel}, {Text: view.ClockOn(u.FailedAt, c.now, loc), Mono: true}}
+		l.Rows = append(l.Rows, row)
+	}
+	return rows, l, nil
+}
+
+// healthNote is the notice under a channel whose alerts do not arrive.
+func healthNote(h domain.ChannelHealth, now time.Time, loc *time.Location) *noteData {
+	n := &noteData{HTML: ui.HTML("<code>" + esc(h.Error) + "</code>")}
+	were := func(k int, one, more string) string {
+		if k == 1 {
+			return "1 alert " + one
+		}
+		return strconv.Itoa(k) + " alerts " + more
+	}
+	switch {
+	case h.Failing():
+		n.Tone, n.Title = "error", "Not delivering."
+		n.Text = were(h.GivenUp, "was", "were") + " given up since " + dayClock(h.Since, now, loc) + ". The last error:"
+	case h.Waiting > 0:
+		next := "the next now"
+		if h.NextAttempt.After(now) {
+			next = "the next " + view.In(h.NextAttempt, now)
+		}
+		n.Tone, n.Title = "warn", "Trying again."
+		n.Text = were(h.Waiting, "is", "are") + " waiting. Attempt " + strconv.Itoa(h.Attempts) + " of " + strconv.Itoa(domain.DeliveryAttempts) + ", " + next + ". The last error:"
+	default:
+		return nil
+	}
+	return n
 }
 
 // routeRows lists routes in the order they are tried; root is the routes
@@ -369,6 +443,9 @@ func (h *Web) renderTab(c *reqCtx, status int, tab string, o settingsOpts) error
 		return err
 	}
 	if c.htmx() {
+		if o.nav {
+			return h.render(c, status, "settings", "settings-tab-nav", d)
+		}
 		return h.render(c, status, "settings", "settings-tab", d)
 	}
 	return h.render(c, status, "settings", "layout", d)
@@ -773,7 +850,7 @@ func (h *Web) testChannel(c *reqCtx) error {
 	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrForbidden) {
 		return err
 	}
-	return h.renderTab(c, http.StatusOK, "channels", settingsOpts{notes: map[string]*noteData{id: testNote(err)}})
+	return h.renderTab(c, http.StatusOK, "channels", settingsOpts{nav: true, notes: map[string]*noteData{id: testNote(err)}})
 }
 
 func (h *Web) toggleChannel(c *reqCtx) error {
@@ -786,7 +863,7 @@ func (h *Web) toggleChannel(c *reqCtx) error {
 		return err
 	}
 	if c.htmx() {
-		return h.renderTab(c, http.StatusOK, "channels", settingsOpts{})
+		return h.renderTab(c, http.StatusOK, "channels", settingsOpts{nav: true})
 	}
 	return h.redirect(c, c.projectPath()+"/settings/channels")
 }

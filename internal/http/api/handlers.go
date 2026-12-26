@@ -526,11 +526,29 @@ func (a *API) listChannels(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	return a.writeChannels(w, r, channels)
+}
+
+// writeChannels answers with channels of the scope and how their alerts fare.
+func (a *API) writeChannels(w http.ResponseWriter, r *http.Request, channels []*domain.Channel) error {
 	items := make([]ChannelOut, 0, len(channels))
 	for _, c := range channels {
-		items = append(items, channelOut(c))
+		h, err := a.svc.ChannelHealth(r.Context(), scope(r), c)
+		if err != nil {
+			return err
+		}
+		items = append(items, channelOut(c, h))
 	}
 	writeJSON(w, http.StatusOK, page[ChannelOut]{Items: items})
+	return nil
+}
+
+func (a *API) writeChannel(w http.ResponseWriter, r *http.Request, status int, c *domain.Channel) error {
+	h, err := a.svc.ChannelHealth(r.Context(), scope(r), c)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, status, channelOut(c, h))
 	return nil
 }
 
@@ -544,8 +562,7 @@ func (a *API) createChannel(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Location", locationFor(r, "/channels/"+c.ID))
-	writeJSON(w, http.StatusCreated, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusCreated, c)
 }
 
 func (a *API) getChannel(w http.ResponseWriter, r *http.Request) error {
@@ -553,8 +570,7 @@ func (a *API) getChannel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusOK, c)
 }
 
 func (a *API) putChannel(w http.ResponseWriter, r *http.Request) error {
@@ -566,8 +582,7 @@ func (a *API) putChannel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusOK, c)
 }
 
 func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) error {
@@ -1054,12 +1069,7 @@ func (a *API) listOrgChannels(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items := make([]ChannelOut, 0, len(channels))
-	for _, c := range channels {
-		items = append(items, channelOut(c))
-	}
-	writeJSON(w, http.StatusOK, page[ChannelOut]{Items: items})
-	return nil
+	return a.writeChannels(w, r, channels)
 }
 
 func (a *API) createOrgChannel(w http.ResponseWriter, r *http.Request) error {
@@ -1072,8 +1082,7 @@ func (a *API) createOrgChannel(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Location", locationFor(r, "/channels/"+c.ID))
-	writeJSON(w, http.StatusCreated, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusCreated, c)
 }
 
 func (a *API) getOrgChannel(w http.ResponseWriter, r *http.Request) error {
@@ -1081,8 +1090,7 @@ func (a *API) getOrgChannel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusOK, c)
 }
 
 func (a *API) putOrgChannel(w http.ResponseWriter, r *http.Request) error {
@@ -1094,8 +1102,7 @@ func (a *API) putOrgChannel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, channelOut(c))
-	return nil
+	return a.writeChannel(w, r, http.StatusOK, c)
 }
 
 func (a *API) deleteOrgChannel(w http.ResponseWriter, r *http.Request) error {

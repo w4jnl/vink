@@ -21,6 +21,7 @@ type Sender interface {
 	MarkDelivered(ctx context.Context, id string, attempt int, now time.Time) error
 	RescheduleDelivery(ctx context.Context, id string, attempt int, next time.Time, errMsg string) error
 	FailDelivery(ctx context.Context, id string, attempt int, now time.Time, errMsg string) error
+	DropDelivery(ctx context.Context, id string) error
 	EnqueueRepeats(ctx context.Context, now time.Time) (int, error)
 }
 
@@ -56,7 +57,7 @@ func NewDispatcher(sender Sender, log *slog.Logger, now func() time.Time) *Dispa
 		now = time.Now
 	}
 	return &Dispatcher{
-		sender: sender, log: log, now: now, Interval: time.Second, SendTimeout: 10 * time.Second, MaxAttempts: 6, Batch: 50,
+		sender: sender, log: log, now: now, Interval: time.Second, SendTimeout: 10 * time.Second, MaxAttempts: domain.DeliveryAttempts, Batch: 50,
 		sem: make(chan struct{}, dispatchWorkers), busy: map[string]bool{},
 	}
 }
@@ -153,6 +154,11 @@ func (d *Dispatcher) drain(ctx context.Context, channelID string) (sent, failed 
 				d.log.Error("mark delivered", "id", dl.ID, "err", err)
 			}
 			sent++
+		case errors.Is(sendErr, domain.ErrChannelOff):
+			d.log.Info("delivery dropped", "id", dl.ID, "kind", dl.Kind, "reason", sendErr)
+			if err := d.sender.DropDelivery(record, dl.ID); err != nil {
+				d.log.Error("drop delivery", "id", dl.ID, "err", err)
+			}
 		case attempt >= d.MaxAttempts:
 			d.log.Error("delivery failed for good", "id", dl.ID, "kind", dl.Kind, "attempt", attempt, "err", sendErr)
 			if err := d.sender.FailDelivery(record, dl.ID, attempt, now, sendErr.Error()); err != nil {

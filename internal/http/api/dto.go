@@ -189,10 +189,36 @@ type ChannelOut struct {
 	Enabled   bool               `json:"enabled"`
 	CreatedAt time.Time          `json:"created_at"`
 	UpdatedAt time.Time          `json:"updated_at"`
+	Delivery  DeliveryOut        `json:"delivery"`
 }
 
-func channelOut(c *domain.Channel) ChannelOut {
-	return ChannelOut{ID: c.ID, Name: c.Name, Kind: c.Kind, Config: service.RedactConfig(c.Kind, c.Config), Enabled: c.Enabled, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+// DeliveryOut says whether a channel's alerts arrive: state is ok, retrying
+// (an alert waits for its next attempt) or failing (alerts were given up
+// and nothing arrived since).
+type DeliveryOut struct {
+	State         string     `json:"state"`
+	LastSentAt    *time.Time `json:"last_sent_at,omitempty"`
+	GivenUp       int        `json:"given_up"`
+	FailingSince  *time.Time `json:"failing_since,omitempty"`
+	Waiting       int        `json:"waiting"`
+	Attempts      int        `json:"attempts,omitempty"`
+	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+}
+
+func deliveryOut(h domain.ChannelHealth) DeliveryOut {
+	out := DeliveryOut{State: "ok", LastSentAt: h.LastSent, GivenUp: h.GivenUp, Waiting: h.Waiting, Attempts: h.Attempts, LastError: h.Error}
+	if h.Waiting > 0 {
+		out.State, out.NextAttemptAt = "retrying", &h.NextAttempt
+	}
+	if h.Failing() {
+		out.State, out.FailingSince = "failing", &h.Since
+	}
+	return out
+}
+
+func channelOut(c *domain.Channel, h domain.ChannelHealth) ChannelOut {
+	return ChannelOut{ID: c.ID, Name: c.Name, Kind: c.Kind, Config: service.RedactConfig(c.Kind, c.Config), Enabled: c.Enabled, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Delivery: deliveryOut(h)}
 }
 
 // RouteIn creates or replaces a route.

@@ -42,15 +42,53 @@ LIMIT 1;
 -- name: ListDeliveriesForEvent :many
 SELECT * FROM deliveries WHERE project_id = ? AND event_id = ? ORDER BY created_at, id;
 
--- name: LastSentForChannel :one
-SELECT CAST(COALESCE(MAX(delivered_at), 0) AS INTEGER) AS last_sent
-FROM deliveries WHERE project_id = ? AND channel_id = ? AND delivered_at IS NOT NULL;
+-- name: DropDelivery :exec
+-- tenancy: root (dispatcher: an alert for a channel that was switched off)
+DELETE FROM deliveries WHERE id = ?;
 
--- name: LastSentForOrgChannel :one
--- tenancy: org (deliveries of an org channel span the org's projects)
+-- name: LastSentForChannel :one
+-- tenancy: org
+-- Like the queries below it serves a project's channel (its project_id) and
+-- a channel of the org itself (NULL: deliveries of any of its projects).
 SELECT CAST(COALESCE(MAX(d.delivered_at), 0) AS INTEGER) AS last_sent
 FROM deliveries d JOIN channels c ON c.id = d.channel_id
-WHERE c.org_id = ? AND c.project_id IS NULL AND d.channel_id = ? AND d.delivered_at IS NOT NULL;
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.channel_id = sqlc.arg(channel_id) AND d.delivered_at IS NOT NULL;
+
+-- name: ChannelFailures :one
+-- tenancy: org
+-- The alerts given up after a moment, and when the first of them was.
+SELECT COUNT(*) AS given_up, CAST(COALESCE(MIN(d.failed_at), 0) AS INTEGER) AS since
+FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.channel_id = sqlc.arg(channel_id) AND d.failed_at > sqlc.arg(after);
+
+-- name: LastFailedDelivery :one
+-- tenancy: org
+SELECT d.* FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.channel_id = sqlc.arg(channel_id) AND d.failed_at IS NOT NULL
+ORDER BY d.failed_at DESC, d.id DESC
+LIMIT 1;
+
+-- name: ListWaitingDeliveries :many
+-- tenancy: org
+SELECT d.* FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.channel_id = sqlc.arg(channel_id) AND d.delivered_at IS NULL AND d.failed_at IS NULL
+ORDER BY d.attempt DESC, d.next_attempt_at, d.id;
+
+-- name: ListUndelivered :many
+-- tenancy: org
+SELECT d.id, d.kind, d.failed_at, d.error, c.name AS channel_name, m.name AS monitor_name, m.slug AS monitor_slug, p.slug AS project_slug, p.name AS project_name
+FROM deliveries d
+JOIN channels c ON c.id = d.channel_id
+JOIN monitors m ON m.id = d.monitor_id AND m.project_id = d.project_id
+JOIN projects p ON p.id = d.project_id
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.failed_at >= sqlc.arg(since)
+ORDER BY d.failed_at DESC, d.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountUndelivered :one
+-- tenancy: org
+SELECT COUNT(*) FROM deliveries d JOIN channels c ON c.id = d.channel_id
+WHERE c.org_id = sqlc.arg(org_id) AND c.project_id IS sqlc.narg(project_id) AND d.failed_at >= sqlc.arg(since);
 
 -- name: ListRecentDeliveries :many
 SELECT d.*, c.name AS channel_name, c.kind AS channel_kind
