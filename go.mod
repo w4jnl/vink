@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/SladkyCitron/slogcolor v1.9.0
-	github.com/adhocore/gronx v1.20.17
+	github.com/adhocore/gronx v1.20.18
 	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/fatih/color v1.19.0
